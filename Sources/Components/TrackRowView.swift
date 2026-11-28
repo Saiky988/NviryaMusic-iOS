@@ -6,7 +6,6 @@ struct TrackRowView: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var settings: AppSettings
 
     private var isCurrent: Bool {
         player.currentTrack?.id == track.id
@@ -16,24 +15,21 @@ struct TrackRowView: View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 ZStack {
-                    ArtworkImageView(url: track.highResArtworkURL, size: 50, cornerRadius: 9)
+                    ArtworkImageView(url: track.highResArtworkURL, size: 48, cornerRadius: 7)
                     if isCurrent {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.black.opacity(0.45))
-                            .frame(width: 50, height: 50)
-                        LiveEqualizerView(
-                            isPlaying: player.isPlaying,
-                            color: .white,
-                            barWidth: 3,
-                            maxHeight: 16
-                        )
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.black.opacity(0.4))
+                            .frame(width: 48, height: 48)
+                        Image(systemName: player.isPlaying ? "waveform" : "pause.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.white)
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.body.weight(isCurrent ? .semibold : .regular))
-                        .foregroundStyle(isCurrent ? settings.accentTint.color : Color.primary)
+                        .foregroundStyle(isCurrent ? Brand.accent : Color.primary)
                         .lineLimit(1)
 
                     Text(track.artist)
@@ -42,12 +38,6 @@ struct TrackRowView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !track.formattedDuration.isEmpty {
-                    Text(track.formattedDuration)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
 
                 Menu {
                     Button {
@@ -67,8 +57,8 @@ struct TrackRowView: View {
                         library.toggleFavorite(track)
                     } label: {
                         Label(
-                            library.isFavorite(track) ? "Remove from Favorites" : "Favorite",
-                            systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
+                            library.isFavorite(track) ? "Undo Favorite" : "Favorite",
+                            systemImage: library.isFavorite(track) ? "star.slash" : "star"
                         )
                     }
 

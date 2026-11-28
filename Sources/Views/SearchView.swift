@@ -18,22 +18,15 @@ struct SearchView: View {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     emptySearchContent
                 } else if isSearching {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("Searching YouTube Music...")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !results.isEmpty {
                     List {
-                        Section("\(results.count) Songs") {
-                            ForEach(results) { track in
-                                TrackRowView(track: track) {
-                                    player.play(track: track, inQueue: results)
-                                }
-                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        ForEach(results) { track in
+                            TrackRowView(track: track) {
+                                player.play(track: track, inQueue: results)
                             }
+                            .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
                         }
 
                         if player.currentTrack != nil {
@@ -45,44 +38,26 @@ struct SearchView: View {
                     }
                     .listStyle(.plain)
                 } else if !suggestions.isEmpty {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Suggestions")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(.uppercase)
-                                .padding(.horizontal, 16)
-
-                            VStack(spacing: 8) {
-                                ForEach(suggestions, id: \.self) { item in
-                                    Button {
-                                        Haptics.light()
-                                        query = item
-                                        performSearch(item)
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "magnifyingglass")
-                                                .foregroundStyle(.secondary)
-                                            Text(item)
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            Spacer()
-                                            Image(systemName: "arrow.up.left")
-                                                .font(.caption)
-                                                .foregroundStyle(.tertiary)
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 12)
-                                        .liquidGlassCard(cornerRadius: 14, ultraThin: true)
-                                    }
-                                    .buttonStyle(.plain)
+                    List {
+                        ForEach(suggestions, id: \.self) { item in
+                            Button {
+                                Haptics.light()
+                                query = item
+                                performSearch(item)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "magnifyingglass")
+                                        .foregroundStyle(.secondary)
+                                    Text(item)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer()
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .buttonStyle(.plain)
                         }
-                        .padding(.top, 10)
-                        .padding(.bottom, player.currentTrack != nil ? 104 : 24)
                     }
+                    .listStyle(.plain)
                 } else if let errorMessage {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle")
@@ -104,9 +79,9 @@ struct SearchView: View {
                         Image(systemName: "music.note")
                             .font(.largeTitle)
                             .foregroundStyle(.secondary)
-                        Text("No songs found")
+                        Text("No Results")
                             .font(.headline)
-                        Text("Try another song title or artist name.")
+                        Text("Try a different song or artist.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -115,7 +90,7 @@ struct SearchView: View {
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Search")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Songs, artists, lyrics...")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Artists, Songs, Lyrics and More")
             .onSubmit(of: .search) {
                 performSearch(query)
             }
@@ -128,17 +103,15 @@ struct SearchView: View {
     @ViewBuilder
     private var emptySearchContent: some View {
         if library.recentSearches.isEmpty {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 40, weight: .light))
+                    .font(.system(size: 38, weight: .light))
                     .foregroundStyle(.secondary)
-                Text("Search YouTube Music")
+                Text("Find Your Music")
                     .font(.headline)
-                Text("Find songs, stream native AAC audio, and follow synced lyrics.")
+                Text("Search songs, artists, and synced lyrics.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 36)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -177,7 +150,7 @@ struct SearchView: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .listStyle(.plain)
         }
     }
 

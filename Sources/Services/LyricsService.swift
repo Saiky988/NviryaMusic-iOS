@@ -17,11 +17,11 @@ actor LyricsService {
     private static let musixmatchAppId = "android-player-v1.0"
 
     private static let titleCleanupPatterns: [NSRegularExpression] = [
-        #"\s*\(.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit).*?\)"#,
-        #"\s*\[.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit).*?\]"#,
+        #"\s*\(.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit|slowed|reverb|sped|nightcore|mv).*?\)"#,
+        #"\s*\[.*?(official|video|audio|lyrics|lyric|visualizer|hd|hq|4k|remaster|remix|live|acoustic|version|edit|extended|radio|clean|explicit|slowed|reverb|sped|nightcore|mv).*?\]"#,
         #"\s*【.*?】"#,
         #"\s*\|.*$"#,
-        #"\s*-\s*(official|video|audio|lyrics|lyric|visualizer).*$"#,
+        #"\s*-\s*(official|video|audio|lyrics|lyric|visualizer|slowed|reverb).*$"#,
         #"\s*\(feat\..*?\)"#,
         #"\s*\(ft\..*?\)"#,
         #"\s*feat\..*$"#,
@@ -41,16 +41,8 @@ actor LyricsService {
         self.musixmatchToken = UserDefaults.standard.string(forKey: Self.musixmatchTokenKey)
     }
 
-    func clearCache() {
-        cache.removeAllObjects()
-    }
-
-    func fetchLyrics(
-        for track: Track,
-        providers: [LyricsProvider] = LyricsProvider.allCases
-    ) async -> LyricsResult? {
-        let providerKey = providers.map(\.rawValue).joined(separator: ",")
-        let cacheKey = "\(track.id)_\(providerKey)" as NSString
+    func fetchLyrics(for track: Track) async -> LyricsResult? {
+        let cacheKey = track.id as NSString
         if let cached = cache.object(forKey: cacheKey) {
             return cached.result
         }
@@ -59,24 +51,35 @@ actor LyricsService {
         let cleanedArtist = Self.cleanArtist(track.artist)
         let duration = track.durationSeconds ?? -1
 
-        for provider in providers {
-            let result: LyricsResult?
-            switch provider {
-            case .lrcLib:
-                result = await fetchFromLrcLib(
-                    title: cleanedTitle,
-                    rawTitle: track.title,
-                    artist: cleanedArtist,
-                    album: track.album,
-                    duration: duration
-                )
-            case .simpMusic:
-                result = await fetchFromSimpMusic(videoId: track.id, duration: duration)
-            case .musixmatch:
-                result = await fetchFromMusixmatch(title: cleanedTitle, artist: cleanedArtist, duration: duration)
-            }
+        // 1. LRCLIB (Synced & Plain, exact + relaxed duration matching)
+        if let lrcLibResult = await fetchFromLrcLib(
+            title: cleanedTitle,
+            rawTitle: track.title,
+            artist: cleanedArtist,
+            album: track.album,
+            duration: duration
+        ) {
+            cache.setObject(CachedLyricsBox(lrcLibResult), forKey: cacheKey)
+            return lrcLibResult
+        }
 
-            if let result {
+        // 2. SimpMusic (Direct YouTube videoId synced/rich-sync lyrics)
+        if let simpResult = await fetchFromSimpMusic(videoId: track.id, duration: duration) {
+            cache.setObject(CachedLyricsBox(simpResult), forKey: cacheKey)
+            return simpResult
+        }
+
+        // 3. Musixmatch (Synced LRC & Plain)
+        if let mxmResult = await fetchFromMusixmatch(title: cleanedTitle, artist: cleanedArtist, duration: duration) {
+            cache.setObject(CachedLyricsBox(mxmResult), forKey: cacheKey)
+            return mxmResult
+        }
+
+        // 4. YouTube Music Native Lyrics (Guaranteed fallback for Vietnamese & regional tracks)
+        if let ytPlain = await InnerTubeService.shared.fetchYouTubeLyrics(videoId: track.id) {
+            let lines = Self.parsePlain(ytPlain)
+            if !lines.isEmpty {
+                let result = LyricsResult(lines: lines, isSynced: false, provider: "YouTube Music")
                 cache.setObject(CachedLyricsBox(result), forKey: cacheKey)
                 return result
             }
@@ -103,41 +106,89 @@ actor LyricsService {
         album: String?,
         duration: Int
     ) async -> LyricsResult? {
+        // Fast exact lookup first
+        if let exact = await fetchLrcLibExact(trackName: title, artistName: artist, albumName: album, duration: duration) {
+            return exact
+        }
+
         var candidates = await queryLrcLib(trackName: title, artistName: artist, albumName: album, query: nil)
         if candidates.isEmpty {
-            candidates = await queryLrcLib(trackName: title, artistName: nil, albumName: nil, query: nil)
+            candidates = await queryLrcLib(trackName: nil, artistName: nil, albumName: nil, query: "\(artist) \(title)")
         }
         if candidates.isEmpty {
-            candidates = await queryLrcLib(trackName: nil, artistName: nil, albumName: nil, query: "\(artist) \(title)")
+            candidates = await queryLrcLib(trackName: title, artistName: nil, albumName: nil, query: nil)
         }
         if candidates.isEmpty && title != rawTitle.trimmingCharacters(in: .whitespaces) {
             candidates = await queryLrcLib(trackName: rawTitle, artistName: artist, albumName: nil, query: nil)
         }
         guard !candidates.isEmpty else { return nil }
 
+        // Prefer synced track within ±15s, then any track within ±15s, then highest title+artist match
         let best: LrcLibTrack?
         if duration > 0 {
-            let syncedMatch = candidates
-                .filter { $0.syncedLyrics != nil && abs(Int($0.duration) - duration) <= 5 }
-                .min { abs(Int($0.duration) - duration) < abs(Int($1.duration) - duration) }
-            best = syncedMatch ?? candidates
-                .filter { abs(Int($0.duration) - duration) <= 5 }
-                .min { abs(Int($0.duration) - duration) < abs(Int($1.duration) - duration) }
+            let syncedClose = candidates
+                .filter { $0.syncedLyrics != nil && abs(Int($0.duration) - duration) <= 15 }
+                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+            let anyClose = candidates
+                .filter { abs(Int($0.duration) - duration) <= 15 }
+                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+            let strongNameMatch = candidates
+                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+                .flatMap { score($0, title: title, artist: artist) >= 0.72 ? $0 : nil }
+            best = syncedClose ?? anyClose ?? strongNameMatch
         } else {
-            best = candidates.max { lhs, rhs in
-                score(lhs, title: title, artist: artist) < score(rhs, title: title, artist: artist)
-            }
+            best = candidates.max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
         }
 
         guard let match = best else { return nil }
-        if let synced = match.syncedLyrics, !synced.isEmpty {
+        return convertLrcLibTrack(match)
+    }
+
+    private func fetchLrcLibExact(
+        trackName: String,
+        artistName: String,
+        albumName: String?,
+        duration: Int
+    ) async -> LyricsResult? {
+        var components = URLComponents(string: "https://lrclib.net/api/get")
+        var items = [
+            URLQueryItem(name: "track_name", value: trackName),
+            URLQueryItem(name: "artist_name", value: artistName)
+        ]
+        if let albumName, !albumName.isEmpty {
+            items.append(URLQueryItem(name: "album_name", value: albumName))
+        }
+        if duration > 0 {
+            items.append(URLQueryItem(name: "duration", value: "\(duration)"))
+        }
+        components?.queryItems = items
+
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/nvirya)", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200,
+              let decoded = try? JSONDecoder().decode(LrcLibTrack.self, from: data) else {
+            return nil
+        }
+        return convertLrcLibTrack(decoded)
+    }
+
+    private func convertLrcLibTrack(_ track: LrcLibTrack) -> LyricsResult? {
+        if let synced = track.syncedLyrics, !synced.isEmpty {
             let parsed = Self.parseLRC(synced)
             if !parsed.isEmpty {
                 return LyricsResult(lines: parsed, isSynced: true, provider: "LRCLIB")
             }
         }
-        if let plain = match.plainLyrics, !plain.isEmpty {
-            return LyricsResult(lines: Self.parsePlain(plain), isSynced: false, provider: "LRCLIB")
+        if let plain = track.plainLyrics, !plain.isEmpty {
+            let parsed = Self.parsePlain(plain)
+            if !parsed.isEmpty {
+                return LyricsResult(lines: parsed, isSynced: false, provider: "LRCLIB")
+            }
         }
         return nil
     }
@@ -173,7 +224,7 @@ actor LyricsService {
     private func score(_ track: LrcLibTrack, title: String, artist: String) -> Double {
         let titleSim = Self.similarity(title, track.trackName)
         let artistSim = Self.similarity(artist, track.artistName)
-        return (titleSim + artistSim) / 2.0 + (track.syncedLyrics != nil ? 0.15 : 0.0)
+        return (titleSim * 0.6 + artistSim * 0.4) + (track.syncedLyrics != nil ? 0.12 : 0.0)
     }
 
     // MARK: - 2. SimpMusic
@@ -212,21 +263,20 @@ actor LyricsService {
                 continue
             }
 
-            let filtered: [SimpMusicTrack]
-            if duration > 0 {
-                let matching = tracks.filter { abs(($0.durationSeconds ?? 0) - duration) <= 10 }
-                filtered = matching.isEmpty ? tracks : matching
-            } else {
-                filtered = tracks
-            }
-
-            let best = filtered.min {
+            let best = tracks.min {
                 abs(($0.durationSeconds ?? 0) - max(duration, 0)) < abs(($1.durationSeconds ?? 0) - max(duration, 0))
-            } ?? filtered.first
+            } ?? tracks.first
 
             guard let match = best else { continue }
             if let synced = match.syncedLyrics, !synced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let parsed = Self.parseLRC(synced)
+                if !parsed.isEmpty {
+                    return LyricsResult(lines: parsed, isSynced: true, provider: "SimpMusic")
+                }
+            }
+            if let rich = match.richSyncLyrics, !rich.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let stripped = rich.replacingOccurrences(of: #"<\d{1,2}:\d{2}[\.:]\d{1,3}>"#, with: "", options: .regularExpression)
+                let parsed = Self.parseLRC(stripped)
                 if !parsed.isEmpty {
                     return LyricsResult(lines: parsed, isSynced: true, provider: "SimpMusic")
                 }
@@ -259,9 +309,7 @@ actor LyricsService {
         let matched = candidates.first { item in
             let name = (item["track_name"] as? String) ?? ""
             let art = (item["artist_name"] as? String) ?? ""
-            let len = item["track_length"] as? Int
-            let lenOK = duration <= 0 || len == nil || abs((len ?? 0) - duration) <= 5
-            return lenOK && Self.similarity(title, name) >= 0.55 && Self.similarity(artist, art) >= 0.5
+            return Self.similarity(title, name) >= 0.55 && Self.similarity(artist, art) >= 0.5
         } ?? candidates.first
 
         guard let trackObj = matched,
@@ -441,7 +489,7 @@ actor LyricsService {
         let s2 = b.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if s1 == s2 { return 1.0 }
         if s1.isEmpty || s2.isEmpty { return 0.0 }
-        if s1.contains(s2) || s2.contains(s1) { return 0.8 }
+        if s1.contains(s2) || s2.contains(s1) { return 0.82 }
 
         let aChars = Array(s1)
         let bChars = Array(s2)

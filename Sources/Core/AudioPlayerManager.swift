@@ -4,6 +4,15 @@ import Foundation
 import MediaPlayer
 import UIKit
 
+/// Isolated high-frequency progress publisher so scrubbing & synced lyrics update smoothly
+/// without re-rendering Home, Library, Search, or NowPlayingSheet's backdrop.
+@MainActor
+final class PlaybackProgressStore: ObservableObject {
+    @Published var currentTime: TimeInterval = 0
+    @Published var duration: TimeInterval = 0
+    @Published var activeLyricIndex: Int?
+}
+
 @MainActor
 final class AudioPlayerManager: ObservableObject {
     @Published private(set) var currentTrack: Track?
@@ -11,11 +20,10 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var currentIndex: Int = -1
     @Published private(set) var isPlaying: Bool = false
     @Published private(set) var isBuffering: Bool = false
-    @Published private(set) var currentTime: TimeInterval = 0
-    @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var errorMessage: String?
     @Published private(set) var shuffleEnabled: Bool = false
     @Published private(set) var repeatMode: RepeatMode = .off
+    @Published private(set) var autoplayEnabled: Bool = true
 
     @Published private(set) var playbackRate: Float = 1.0
     @Published private(set) var sleepTimerOption: SleepTimerOption = .off
@@ -23,14 +31,14 @@ final class AudioPlayerManager: ObservableObject {
 
     @Published private(set) var lyrics: LyricsResult?
     @Published private(set) var isLoadingLyrics: Bool = false
-    @Published private(set) var activeLyricIndex: Int?
 
     @Published var isShowingNowPlaying: Bool = false
+
+    let progress = PlaybackProgressStore()
 
     static let supportedRates: [Float] = [0.75, 1.0, 1.25, 1.5]
 
     private let library: LibraryStore
-    private let settings: AppSettings
     private let player = AVQueuePlayer()
     nonisolated(unsafe) private var timeObserverToken: Any?
     nonisolated(unsafe) private var notificationObservers: [NSObjectProtocol] = []
@@ -46,12 +54,13 @@ final class AudioPlayerManager: ObservableObject {
     private var originalQueue: [Track] = []
     private var hasRetriedExpiredStream: Bool = false
     private var isScrubbing: Bool = false
+    private var isAudioSessionConfigured: Bool = false
+    private var expectedTrackDuration: TimeInterval = 0
+    private var hasHandledEndForCurrentItem: Bool = false
     private var cachedArtworkImage: UIImage?
 
-    init(library: LibraryStore, settings: AppSettings) {
+    init(library: LibraryStore) {
         self.library = library
-        self.settings = settings
-        configureAudioSession()
         configureRemoteCommands()
         observePlayer()
     }
@@ -83,7 +92,9 @@ final class AudioPlayerManager: ObservableObject {
             originalQueue = [track]
             queue = [track]
             currentIndex = 0
-            fetchAutoRelated(for: track)
+            if autoplayEnabled {
+                fetchAutoRelated(for: track)
+            }
         }
         Haptics.light()
         startPlayback(at: currentIndex, resumeTime: 0, forceRefresh: false)
@@ -113,12 +124,12 @@ final class AudioPlayerManager: ObservableObject {
 
     func resume() {
         guard currentTrack != nil else { return }
+        activateAudioSessionIfNeeded()
         player.volume = 1.0
         if player.currentItem == nil, queue.indices.contains(currentIndex) {
-            startPlayback(at: currentIndex, resumeTime: currentTime, forceRefresh: false)
+            startPlayback(at: currentIndex, resumeTime: progress.currentTime, forceRefresh: false)
             return
         }
-        try? AVAudioSession.sharedInstance().setActive(true)
         player.playImmediately(atRate: playbackRate)
         isPlaying = true
         updateNowPlayingPlaybackState()
@@ -136,6 +147,9 @@ final class AudioPlayerManager: ObservableObject {
         if queue.indices.contains(nextIdx) {
             currentIndex = nextIdx
             startPlayback(at: nextIdx, resumeTime: 0, forceRefresh: false)
+            if autoplayEnabled && nextIdx >= queue.count - 2, let last = queue.last {
+                fetchAutoRelated(for: last)
+            }
         } else if repeatMode == .all {
             currentIndex = 0
             startPlayback(at: 0, resumeTime: 0, forceRefresh: false)
@@ -148,7 +162,7 @@ final class AudioPlayerManager: ObservableObject {
     func previousTrack() {
         guard !queue.isEmpty else { return }
         Haptics.light()
-        if currentTime > 3.5 {
+        if progress.currentTime > 3.5 {
             seek(to: 0)
             return
         }
@@ -173,10 +187,12 @@ final class AudioPlayerManager: ObservableObject {
         updateNowPlayingPlaybackState()
     }
 
-    func cyclePlaybackRate() {
-        let idx = Self.supportedRates.firstIndex(of: playbackRate) ?? 1
-        let next = Self.supportedRates[(idx + 1) % Self.supportedRates.count]
-        setPlaybackRate(next)
+    func toggleAutoplay() {
+        Haptics.selection()
+        autoplayEnabled.toggle()
+        if autoplayEnabled, let current = currentTrack, queue.count <= currentIndex + 2 {
+            fetchAutoRelated(for: current)
+        }
     }
 
     // MARK: - Sleep Timer with 5s Smooth Fade-Out
@@ -188,9 +204,7 @@ final class AudioPlayerManager: ObservableObject {
         Haptics.selection()
 
         switch option {
-        case .off:
-            sleepTimerRemaining = nil
-        case .endOfTrack:
+        case .off, .endOfTrack:
             sleepTimerRemaining = nil
         case .minutes(let mins):
             let totalSeconds = TimeInterval(mins * 60)
@@ -234,9 +248,10 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func seek(to time: TimeInterval) {
-        let clamped = max(0, min(time, duration > 0 ? duration : time))
+        let maxTime = progress.duration > 0 ? progress.duration : time
+        let clamped = max(0, min(time, maxTime))
         let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
-        currentTime = clamped
+        progress.currentTime = clamped
         updateActiveLyric(for: clamped)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -304,10 +319,11 @@ final class AudioPlayerManager: ObservableObject {
         currentIndex = -1
         isPlaying = false
         isBuffering = false
-        currentTime = 0
-        duration = 0
+        progress.currentTime = 0
+        progress.duration = 0
+        progress.activeLyricIndex = nil
+        expectedTrackDuration = 0
         lyrics = nil
-        activeLyricIndex = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
@@ -331,27 +347,27 @@ final class AudioPlayerManager: ObservableObject {
         repeatMode = repeatMode.next
     }
 
-    func reloadLyrics() {
-        guard let track = currentTrack else { return }
-        loadLyrics(for: track)
-    }
-
-    // MARK: - Stream Loading & 403 Refresh
+    // MARK: - Stream Loading, 2x-Duration Fix & 403 Refresh
 
     private func startPlayback(at index: Int, resumeTime: TimeInterval, forceRefresh: Bool) {
         guard queue.indices.contains(index) else { return }
         let track = queue[index]
 
+        activateAudioSessionIfNeeded()
         loadTask?.cancel()
         itemStatusCancellable?.cancel()
 
         currentTrack = track
         errorMessage = nil
         isBuffering = true
+        hasHandledEndForCurrentItem = false
         player.volume = 1.0
+
         if resumeTime == 0 {
-            currentTime = 0
-            duration = Double(track.durationSeconds ?? 0)
+            progress.currentTime = 0
+            let initialDur = Double(track.durationSeconds ?? 0)
+            progress.duration = initialDur
+            expectedTrackDuration = initialDur
             hasRetriedExpiredStream = false
             cachedArtworkImage = nil
             library.recordPlay(track)
@@ -360,28 +376,29 @@ final class AudioPlayerManager: ObservableObject {
         }
 
         updateNowPlayingMetadata(for: track)
-        let quality = settings.audioQuality
 
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let stream = try await InnerTubeService.shared.resolveStream(
                     videoId: track.id,
-                    quality: quality,
                     forceRefresh: forceRefresh
                 )
                 guard !Task.isCancelled else { return }
 
-                let item = AVPlayerItem(url: stream.url)
+                // Prefer authoritative InnerTube videoDetails / approxDurationMs over fragmented MP4 AVPlayerItem.duration
                 if let streamDuration = stream.durationSeconds, streamDuration > 0 {
-                    self.duration = Double(streamDuration)
+                    let exact = Double(streamDuration)
+                    self.expectedTrackDuration = exact
+                    self.progress.duration = exact
                 }
 
+                let item = AVPlayerItem(url: stream.url)
+                item.preferredForwardBufferDuration = 12
                 self.observeItemStatus(item, track: track, resumeTime: resumeTime)
                 self.player.removeAllItems()
                 self.player.replaceCurrentItem(with: item)
 
-                try? AVAudioSession.sharedInstance().setActive(true)
                 self.player.playImmediately(atRate: self.playbackRate)
                 self.isPlaying = true
                 self.updateNowPlayingMetadata(for: track)
@@ -404,7 +421,15 @@ final class AudioPlayerManager: ObservableObject {
                     self.isBuffering = false
                     let itemDur = item.duration.seconds
                     if itemDur.isFinite && itemDur > 0 {
-                        self.duration = itemDur
+                        // Guard against YouTube fragmented MP4 reporting 2x duration in AVPlayer
+                        if self.expectedTrackDuration <= 0 {
+                            self.expectedTrackDuration = itemDur
+                            self.progress.duration = itemDur
+                        } else if itemDur < self.expectedTrackDuration * 1.15 && itemDur > self.expectedTrackDuration * 0.85 {
+                            self.progress.duration = itemDur
+                        } else {
+                            self.progress.duration = self.expectedTrackDuration
+                        }
                     }
                     if resumeTime > 0.5 {
                         self.seek(to: resumeTime)
@@ -419,11 +444,25 @@ final class AudioPlayerManager: ObservableObject {
             }
     }
 
+    private func handleTrackFinished() {
+        guard !hasHandledEndForCurrentItem else { return }
+        hasHandledEndForCurrentItem = true
+
+        if sleepTimerOption == .endOfTrack {
+            pause()
+            player.volume = 1.0
+            sleepTimerOption = .off
+            sleepTimerRemaining = nil
+            return
+        }
+        nextTrack()
+    }
+
     private func handlePlaybackFailure(for track: Track, item: AVPlayerItem?) {
         let isForbidden = isHTTP403(item: item)
         if !hasRetriedExpiredStream && (isForbidden || item?.error != nil) {
             hasRetriedExpiredStream = true
-            let resumeAt = currentTime
+            let resumeAt = progress.currentTime
             startPlayback(at: currentIndex, resumeTime: resumeAt, forceRefresh: true)
             return
         }
@@ -451,7 +490,7 @@ final class AudioPlayerManager: ObservableObject {
         relatedTask = Task { [weak self] in
             let related = await InnerTubeService.shared.fetchRelatedQueue(videoId: track.id)
             guard !Task.isCancelled, let self else { return }
-            guard self.currentTrack?.id == track.id, !related.isEmpty else { return }
+            guard !related.isEmpty else { return }
             let existingIds = Set(self.queue.map(\.id))
             let additions = related.filter { !existingIds.contains($0.id) }
             self.queue.append(contentsOf: additions)
@@ -464,30 +503,27 @@ final class AudioPlayerManager: ObservableObject {
     private func loadLyrics(for track: Track) {
         lyricsTask?.cancel()
         lyrics = nil
-        activeLyricIndex = nil
-        let providers = settings.activeLyricsProviders
-        guard !providers.isEmpty else {
-            isLoadingLyrics = false
-            return
-        }
+        progress.activeLyricIndex = nil
         isLoadingLyrics = true
 
         lyricsTask = Task { [weak self] in
-            let fetched = await LyricsService.shared.fetchLyrics(for: track, providers: providers)
+            let fetched = await LyricsService.shared.fetchLyrics(for: track)
             guard !Task.isCancelled, let self else { return }
             guard self.currentTrack?.id == track.id else { return }
             self.lyrics = fetched
             self.isLoadingLyrics = false
-            self.updateActiveLyric(for: self.currentTime)
+            self.updateActiveLyric(for: self.progress.currentTime)
         }
     }
 
     private func updateActiveLyric(for time: TimeInterval) {
         guard let lyrics, lyrics.isSynced, !lyrics.lines.isEmpty else {
-            activeLyricIndex = nil
+            if progress.activeLyricIndex != nil {
+                progress.activeLyricIndex = nil
+            }
             return
         }
-        let adjusted = time + 0.15
+        let adjusted = time + 0.2
         var low = 0
         var high = lyrics.lines.count - 1
         var result: Int?
@@ -501,17 +537,20 @@ final class AudioPlayerManager: ObservableObject {
                 high = mid - 1
             }
         }
-        if activeLyricIndex != result {
-            activeLyricIndex = result
+        if progress.activeLyricIndex != result {
+            progress.activeLyricIndex = result
         }
     }
 
-    // MARK: - Observers & Audio Session
+    // MARK: - Lazy Audio Session (Never Interrupts Other Apps on Launch)
 
-    private func configureAudioSession() {
+    private func activateAudioSessionIfNeeded() {
+        let session = AVAudioSession.sharedInstance()
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [])
+            if !isAudioSessionConfigured {
+                try session.setCategory(.playback, mode: .default, options: [])
+                isAudioSessionConfigured = true
+            }
             try session.setActive(true)
         } catch {
             errorMessage = "Audio session error: \(error.localizedDescription)"
@@ -519,19 +558,28 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func observePlayer() {
-        let interval = CMTime(seconds: 0.2, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] cmTime in
             Task { @MainActor [weak self] in
                 guard let self, !self.isScrubbing else { return }
                 let sec = cmTime.seconds
-                if sec.isFinite && sec >= 0 {
-                    self.currentTime = sec
-                    self.updateActiveLyric(for: sec)
-                    if self.sleepTimerOption == .endOfTrack && self.duration > 5 {
-                        let rem = self.duration - sec
-                        if rem <= 5.0 && rem >= 0 {
-                            self.player.volume = max(0.0, min(1.0, Float(rem / 5.0)))
-                        }
+                guard sec.isFinite && sec >= 0 else { return }
+
+                // Enforce real track duration so doubled fragmented MP4 streams never play trailing silence
+                if self.expectedTrackDuration > 5 && sec >= self.expectedTrackDuration - 0.35 && self.isPlaying {
+                    self.progress.currentTime = self.expectedTrackDuration
+                    self.handleTrackFinished()
+                    return
+                }
+
+                let clamped = self.progress.duration > 0 ? min(sec, self.progress.duration) : sec
+                self.progress.currentTime = clamped
+                self.updateActiveLyric(for: clamped)
+
+                if self.sleepTimerOption == .endOfTrack && self.progress.duration > 5 {
+                    let rem = self.progress.duration - clamped
+                    if rem <= 5.0 && rem >= 0 {
+                        self.player.volume = max(0.0, min(1.0, Float(rem / 5.0)))
                     }
                 }
             }
@@ -543,12 +591,12 @@ final class AudioPlayerManager: ObservableObject {
                 guard let self else { return }
                 switch status {
                 case .playing:
-                    self.isPlaying = true
-                    self.isBuffering = false
+                    if !self.isPlaying { self.isPlaying = true }
+                    if self.isBuffering { self.isBuffering = false }
                 case .waitingToPlayAtSpecifiedRate:
-                    self.isBuffering = true
+                    if !self.isBuffering { self.isBuffering = true }
                 case .paused:
-                    self.isPlaying = false
+                    if self.isPlaying { self.isPlaying = false }
                 @unknown default:
                     break
                 }
@@ -564,14 +612,7 @@ final class AudioPlayerManager: ObservableObject {
                 guard let self,
                       let endedItem = notification.object as? AVPlayerItem,
                       endedItem == self.player.currentItem else { return }
-                if self.sleepTimerOption == .endOfTrack {
-                    self.pause()
-                    self.player.volume = 1.0
-                    self.sleepTimerOption = .off
-                    self.sleepTimerRemaining = nil
-                    return
-                }
-                self.nextTrack()
+                self.handleTrackFinished()
             }
         }
 
@@ -703,8 +744,8 @@ final class AudioPlayerManager: ObservableObject {
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
-            MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
+            MPMediaItemPropertyPlaybackDuration: progress.duration,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: progress.currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? Double(playbackRate) : 0.0
         ]
         if let album = track.album {
@@ -719,8 +760,8 @@ final class AudioPlayerManager: ObservableObject {
 
     private func updateNowPlayingPlaybackState() {
         guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
-        info[MPMediaItemPropertyPlaybackDuration] = duration
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = progress.currentTime
+        info[MPMediaItemPropertyPlaybackDuration] = progress.duration
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(playbackRate) : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }

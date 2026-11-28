@@ -3,7 +3,6 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var settings: AppSettings
 
     @State private var sections: [HomeSection] = []
     @State private var isLoading: Bool = false
@@ -12,26 +11,21 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
+                LazyVStack(alignment: .leading, spacing: 28) {
                     if !library.recentlyPlayed.isEmpty {
-                        recentShelf
+                        shelf(title: "Recently Played", tracks: Array(library.recentlyPlayed.prefix(12)))
                     }
 
                     if isLoading && sections.isEmpty {
-                        VStack(spacing: 12) {
-                            ProgressView()
-                            Text("Loading recommendations...")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 80)
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 90)
                     } else if let errorMessage, sections.isEmpty {
-                        VStack(spacing: 14) {
+                        VStack(spacing: 12) {
                             Image(systemName: "wifi.exclamationmark")
                                 .font(.largeTitle)
                                 .foregroundStyle(.secondary)
-                            Text("Unable to load Explore feed")
+                            Text("Unable to Connect")
                                 .font(.headline)
                             Text(errorMessage)
                                 .font(.subheadline)
@@ -42,22 +36,37 @@ struct HomeView: View {
                             }
                             .buttonStyle(.borderedProminent)
                         }
-                        .padding(24)
                         .frame(maxWidth: .infinity)
-                        .liquidGlassCard(cornerRadius: 20)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 40)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 80)
                     } else {
                         ForEach(sections) { section in
-                            sectionView(section)
+                            if section.tracks.count >= 5 {
+                                shelf(title: section.title, tracks: section.tracks)
+                            } else {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(section.title)
+                                        .font(.title2.bold())
+                                        .padding(.horizontal, 20)
+
+                                    VStack(spacing: 10) {
+                                        ForEach(section.tracks) { track in
+                                            TrackRowView(track: track) {
+                                                player.play(track: track, inQueue: section.tracks)
+                                            }
+                                            .padding(.horizontal, 20)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 .padding(.top, 8)
-                .padding(.bottom, player.currentTrack != nil ? 108 : 28)
+                .padding(.bottom, player.currentTrack != nil ? 104 : 28)
             }
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Explore")
+            .navigationTitle("Home")
             .refreshable {
                 await loadHome(force: true)
             }
@@ -69,95 +78,43 @@ struct HomeView: View {
         }
     }
 
-    private var recentShelf: some View {
+    private func shelf(title: String, tracks: [Track]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Recently Played")
-                .font(.title3.bold())
-                .padding(.horizontal, 16)
+            Text(title)
+                .font(.title2.bold())
+                .padding(.horizontal, 20)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 14) {
-                    ForEach(Array(library.recentlyPlayed.prefix(12))) { track in
-                        trackCard(track: track, queue: Array(library.recentlyPlayed.prefix(25)))
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(tracks) { track in
+                        artworkTile(track: track, queue: tracks)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 20)
             }
         }
     }
 
-    @ViewBuilder
-    private func sectionView(_ section: HomeSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(section.title)
-                .font(.title3.bold())
-                .padding(.horizontal, 16)
-
-            if section.tracks.count >= 6 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) {
-                        ForEach(section.tracks) { track in
-                            trackCard(track: track, queue: section.tracks)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-            } else {
-                VStack(spacing: 10) {
-                    ForEach(section.tracks) { track in
-                        TrackRowView(track: track) {
-                            player.play(track: track, inQueue: section.tracks)
-                        }
-                    }
-                }
-                .padding(14)
-                .liquidGlassCard(cornerRadius: 18)
-                .padding(.horizontal, 16)
-            }
-        }
-    }
-
-    private func trackCard(track: Track, queue: [Track]) -> some View {
+    private func artworkTile(track: Track, queue: [Track]) -> some View {
         let isCurrent = player.currentTrack?.id == track.id
         return Button {
             player.play(track: track, inQueue: queue)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                ZStack(alignment: .bottomTrailing) {
-                    ArtworkImageView(url: track.highResArtworkURL, size: 148, cornerRadius: 12)
-                        .shadow(color: .black.opacity(0.14), radius: 7, y: 3)
+            VStack(alignment: .leading, spacing: 6) {
+                ArtworkImageView(url: track.highResArtworkURL, size: 162, cornerRadius: 10)
+                    .shadow(color: Color.black.opacity(0.08), radius: 5, y: 2)
 
-                    if isCurrent {
-                        ZStack {
-                            Circle()
-                                .fill(settings.accentTint.color)
-                                .frame(width: 30, height: 30)
-                            LiveEqualizerView(
-                                isPlaying: player.isPlaying,
-                                color: .white,
-                                barWidth: 2.2,
-                                maxHeight: 12
-                            )
-                        }
-                        .padding(8)
-                    }
-                }
+                Text(track.title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(isCurrent ? Brand.accent : Color.primary)
+                    .lineLimit(1)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(isCurrent ? settings.accentTint.color : Color.primary)
-                        .lineLimit(1)
-
-                    Text(track.artist)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Text(track.artist)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .padding(10)
-            .frame(width: 168, alignment: .leading)
-            .liquidGlassCard(cornerRadius: 16, ultraThin: true)
+            .frame(width: 162, alignment: .leading)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -178,8 +135,8 @@ struct HomeView: View {
                 library.toggleFavorite(track)
             } label: {
                 Label(
-                    library.isFavorite(track) ? "Remove from Favorites" : "Favorite",
-                    systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
+                    library.isFavorite(track) ? "Undo Favorite" : "Favorite",
+                    systemImage: library.isFavorite(track) ? "star.slash" : "star"
                 )
             }
 

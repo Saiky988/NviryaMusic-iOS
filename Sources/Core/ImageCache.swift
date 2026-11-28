@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import UIKit
 
@@ -7,9 +8,18 @@ final class ImageCache {
     private let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.countLimit = 80
-        c.totalCostLimit = 40 * 1024 * 1024 // 40 MB cap
+        c.totalCostLimit = 40 * 1024 * 1024
         return c
     }()
+
+    private let backdropCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 24
+        c.totalCostLimit = 12 * 1024 * 1024
+        return c
+    }()
+
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private let urlCache = URLCache(
         memoryCapacity: 15 * 1024 * 1024,
@@ -23,11 +33,12 @@ final class ImageCache {
         return URLSession(configuration: config)
     }()
 
-    private var trackedMemoryBytes: Int = 0
-    private let lock = NSLock()
-
     func cachedImage(for url: URL) -> UIImage? {
         cache.object(forKey: url.absoluteString as NSString)
+    }
+
+    func cachedBackdrop(for url: URL) -> UIImage? {
+        backdropCache.object(forKey: url.absoluteString as NSString)
     }
 
     func loadImage(from url: URL) async -> UIImage? {
@@ -41,34 +52,64 @@ final class ImageCache {
               let image = UIImage(data: data) else {
             return nil
         }
-        let cost = data.count
-        cache.setObject(image, forKey: key, cost: cost)
-        lock.withLock {
-            trackedMemoryBytes = min(trackedMemoryBytes + cost, 40 * 1024 * 1024)
-        }
+        cache.setObject(image, forKey: key, cost: data.count)
         return image
     }
 
-    var diskUsageBytes: Int {
-        urlCache.currentDiskUsage
+    /// Pre-renders a lightweight blurred ambient backdrop off the main thread once per track
+    /// so NowPlayingSheet renders at 120fps with zero real-time blur GPU overhead.
+    func loadAmbientBackdrop(from url: URL) async -> UIImage? {
+        let key = url.absoluteString as NSString
+        if let existing = backdropCache.object(forKey: key) {
+            return existing
+        }
+        guard let source = await loadImage(from: url) else { return nil }
+        let rendered = await Task.detached(priority: .userInitiated) { [weak self] () -> UIImage? in
+            guard let self else { return nil }
+            return self.makeBlurredBackdrop(from: source)
+        }.value
+
+        if let rendered {
+            backdropCache.setObject(rendered, forKey: key, cost: 64 * 64 * 4)
+        }
+        return rendered
     }
 
-    var memoryUsageBytes: Int {
-        lock.lock()
-        let mem = trackedMemoryBytes + urlCache.currentMemoryUsage
-        lock.unlock()
-        return mem
-    }
+    private func makeBlurredBackdrop(from image: UIImage) -> UIImage? {
+        let thumbSize = CGSize(width: 64, height: 64)
+        let renderer = UIGraphicsImageRenderer(size: thumbSize)
+        let small = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: thumbSize))
+        }
+        guard let ciInput = CIImage(image: small) else { return small }
+        let extent = ciInput.extent
 
-    var totalUsageBytes: Int {
-        diskUsageBytes + memoryUsageBytes
+        let clamped = ciInput.clampedToExtent()
+        guard let blur = CIFilter(name: "CIGaussianBlur") else { return small }
+        blur.setValue(clamped, forKey: kCIInputImageKey)
+        blur.setValue(18.0, forKey: kCIInputRadiusKey)
+
+        guard let blurred = blur.outputImage else { return small }
+        guard let color = CIFilter(name: "CIColorControls") else {
+            if let cg = ciContext.createCGImage(blurred, from: extent) {
+                return UIImage(cgImage: cg)
+            }
+            return small
+        }
+        color.setValue(blurred, forKey: kCIInputImageKey)
+        color.setValue(1.35, forKey: kCIInputSaturationKey)
+        color.setValue(-0.08, forKey: kCIInputBrightnessKey)
+
+        guard let output = color.outputImage?.cropped(to: extent),
+              let cgImage = ciContext.createCGImage(output, from: extent) else {
+            return small
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     func clear() {
         cache.removeAllObjects()
+        backdropCache.removeAllObjects()
         urlCache.removeAllCachedResponses()
-        lock.lock()
-        trackedMemoryBytes = 0
-        lock.unlock()
     }
 }

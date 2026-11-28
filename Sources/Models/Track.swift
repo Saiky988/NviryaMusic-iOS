@@ -1,6 +1,10 @@
 import Foundation
 import SwiftUI
 
+enum Brand {
+    static let accent = Color(red: 0.98, green: 0.18, blue: 0.28)
+}
+
 struct Track: Identifiable, Codable, Hashable {
     let id: String
     let title: String
@@ -107,140 +111,6 @@ enum RepeatMode: String, CaseIterable, Codable {
     }
 }
 
-enum AppTheme: String, CaseIterable, Identifiable, Codable {
-    case system
-    case light
-    case dark
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        }
-    }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-}
-
-enum AccentTint: String, CaseIterable, Identifiable, Codable {
-    case appleRed
-    case indigo
-    case emerald
-    case amber
-    case rose
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .appleRed: return "Apple Red"
-        case .indigo: return "Indigo"
-        case .emerald: return "Emerald"
-        case .amber: return "Amber"
-        case .rose: return "Rose"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .appleRed: return Color(red: 0.98, green: 0.18, blue: 0.28)
-        case .indigo: return Color(red: 0.35, green: 0.34, blue: 0.84)
-        case .emerald: return Color(red: 0.06, green: 0.72, blue: 0.51)
-        case .amber: return Color(red: 0.96, green: 0.62, blue: 0.04)
-        case .rose: return Color(red: 0.95, green: 0.25, blue: 0.55)
-        }
-    }
-}
-
-enum AudioQuality: String, CaseIterable, Identifiable, Codable, Sendable {
-    case high
-    case balanced
-    case dataSaver
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .high: return "High (256kbps AAC)"
-        case .balanced: return "Balanced (128kbps)"
-        case .dataSaver: return "Data Saver (64kbps)"
-        }
-    }
-
-    var shortLabel: String {
-        switch self {
-        case .high: return "256 kbps"
-        case .balanced: return "128 kbps"
-        case .dataSaver: return "64 kbps"
-        }
-    }
-
-    var targetBitrate: Int {
-        switch self {
-        case .high: return 256_000
-        case .balanced: return 135_000
-        case .dataSaver: return 68_000
-        }
-    }
-}
-
-enum LyricsFontSize: String, CaseIterable, Identifiable, Codable {
-    case compact
-    case standard
-    case large
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .compact: return "Compact"
-        case .standard: return "Standard"
-        case .large: return "Large"
-        }
-    }
-
-    var activeSize: CGFloat {
-        switch self {
-        case .compact: return 21
-        case .standard: return 25
-        case .large: return 30
-        }
-    }
-
-    var inactiveSize: CGFloat {
-        switch self {
-        case .compact: return 18
-        case .standard: return 21
-        case .large: return 25
-        }
-    }
-}
-
-enum LyricsProvider: String, CaseIterable, Identifiable, Codable, Sendable {
-    case lrcLib
-    case simpMusic
-    case musixmatch
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .lrcLib: return "LRCLIB"
-        case .simpMusic: return "SimpMusic"
-        case .musixmatch: return "Musixmatch"
-        }
-    }
-}
-
 enum SleepTimerOption: Equatable, Hashable, Identifiable {
     case off
     case minutes(Int)
@@ -257,7 +127,7 @@ enum SleepTimerOption: Equatable, Hashable, Identifiable {
     var label: String {
         switch self {
         case .off: return "Off"
-        case .minutes(let m): return "\(m) minutes"
+        case .minutes(let m): return "\(m) min"
         case .endOfTrack: return "End of Track"
         }
     }

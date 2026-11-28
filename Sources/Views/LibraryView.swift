@@ -3,142 +3,126 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var settings: AppSettings
 
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
 
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 16),
+        GridItem(.flexible(), spacing: 16)
+    ]
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 12) {
-                        summaryPill(
-                            title: "Favorites",
-                            count: library.favorites.count,
-                            icon: "heart.fill",
-                            color: settings.accentTint.color
-                        )
-                        summaryPill(
-                            title: "Playlists",
-                            count: library.playlists.count,
-                            icon: "music.note.list",
-                            color: .primary
-                        )
-                    }
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                    .listRowBackground(Color.clear)
-                }
-
-                Section {
-                    if library.playlists.isEmpty {
-                        Button {
-                            newPlaylistName = ""
-                            showNewPlaylistAlert = true
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            PlaylistsListView()
                         } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "plus.circle.fill")
-                                    .foregroundStyle(settings.accentTint.color)
-                                Text("Create your first playlist")
-                                    .foregroundStyle(.primary)
-                            }
-                            .padding(.vertical, 4)
+                            categoryRow(title: "Playlists", icon: "music.note.list")
                         }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 56)
+
+                        NavigationLink {
+                            TrackCollectionView(
+                                title: "Favorites",
+                                tracks: library.favorites,
+                                emptyIcon: "star",
+                                emptyTitle: "No Favorites Yet",
+                                emptySubtitle: "Tap the star on any song to save it here."
+                            )
+                        } label: {
+                            categoryRow(title: "Favorites", icon: "star")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 56)
+
+                        NavigationLink {
+                            TrackCollectionView(
+                                title: "Recently Played",
+                                tracks: library.recentlyPlayed,
+                                emptyIcon: "clock",
+                                emptyTitle: "Nothing Played Yet",
+                                emptySubtitle: "Songs you listen to will appear here."
+                            )
+                        } label: {
+                            categoryRow(title: "Recently Played", icon: "music.note")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 20)
+                    }
+
+                    Text("Recently Played")
+                        .font(.title2.bold())
+                        .padding(.horizontal, 20)
+                        .padding(.top, 24)
+                        .padding(.bottom, 14)
+
+                    if library.recentlyPlayed.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "music.note")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                            Text("Start listening to build your library")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 48)
                     } else {
-                        ForEach(library.playlists) { playlist in
-                            NavigationLink {
-                                PlaylistDetailView(playlistId: playlist.id)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    ArtworkImageView(
-                                        url: playlist.tracks.first?.highResArtworkURL,
-                                        size: 46,
-                                        cornerRadius: 9
-                                    )
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(playlist.name)
-                                            .font(.body.weight(.semibold))
+                        LazyVGrid(columns: gridColumns, spacing: 20) {
+                            ForEach(Array(library.recentlyPlayed.prefix(16))) { track in
+                                Button {
+                                    player.play(track: track, inQueue: library.recentlyPlayed)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        GeometryReader { geo in
+                                            ArtworkImageView(
+                                                url: track.highResArtworkURL,
+                                                size: geo.size.width,
+                                                cornerRadius: 10
+                                            )
+                                            .shadow(color: Color.black.opacity(0.08), radius: 5, y: 2)
+                                        }
+                                        .aspectRatio(1, contentMode: .fit)
+
+                                        Text(track.title)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(player.currentTrack?.id == track.id ? Brand.accent : Color.primary)
                                             .lineLimit(1)
-                                        Text("\(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")")
+
+                                        Text(track.artist)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .onDelete { offsets in
-                            library.deletePlaylists(at: offsets)
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Playlists")
-                        Spacer()
-                        Button {
-                            newPlaylistName = ""
-                            showNewPlaylistAlert = true
-                        } label: {
-                            Label("New", systemImage: "plus")
-                                .font(.caption.weight(.semibold))
-                        }
+                        .padding(.horizontal, 20)
                     }
                 }
-
-                Section("Favorites") {
-                    if library.favorites.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "heart")
-                                .foregroundStyle(.secondary)
-                            Text("Songs you favorite appear here")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 6)
-                    } else {
-                        ForEach(library.favorites) { track in
-                            TrackRowView(track: track) {
-                                player.play(track: track, inQueue: library.favorites)
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    library.toggleFavorite(track)
-                                } label: {
-                                    Label("Unfavorite", systemImage: "heart.slash")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("Recently Played") {
-                    if library.recentlyPlayed.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "clock")
-                                .foregroundStyle(.secondary)
-                            Text("No listening history yet")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 6)
-                    } else {
-                        ForEach(Array(library.recentlyPlayed.prefix(20))) { track in
-                            TrackRowView(track: track) {
-                                player.play(track: track, inQueue: library.recentlyPlayed)
-                            }
-                        }
-                    }
-                }
-
-                if player.currentTrack != nil {
-                    Section {
-                        Color.clear
-                            .frame(height: 88)
-                            .listRowBackground(Color.clear)
+                .padding(.bottom, player.currentTrack != nil ? 104 : 28)
+            }
+            .background(Color(uiColor: .systemBackground))
+            .navigationTitle("Library")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        newPlaylistName = ""
+                        showNewPlaylistAlert = true
+                    } label: {
+                        Image(systemName: "plus")
                     }
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Library")
             .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
                 TextField("Playlist name", text: $newPlaylistName)
                 Button("Create") {
@@ -146,29 +130,163 @@ struct LibraryView: View {
                     Haptics.light()
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Enter a name for your new local playlist.")
             }
         }
     }
 
-    private func summaryPill(title: String, count: Int, icon: String, color: Color) -> some View {
-        HStack(spacing: 10) {
+    private func categoryRow(title: String, icon: String) -> some View {
+        HStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.title3)
-                .foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(count)")
-                    .font(.headline.monospacedDigit())
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                .foregroundStyle(Brand.accent)
+                .frame(width: 26, alignment: .center)
+
+            Text(title)
+                .font(.title3)
+                .foregroundStyle(.primary)
+
             Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .liquidGlassCard(cornerRadius: 16, ultraThin: true)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct TrackCollectionView: View {
+    let title: String
+    let tracks: [Track]
+    let emptyIcon: String
+    let emptyTitle: String
+    let emptySubtitle: String
+
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        Group {
+            if tracks.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: emptyIcon)
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(emptyTitle)
+                        .font(.headline)
+                    Text(emptySubtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(tracks) { track in
+                        TrackRowView(track: track) {
+                            player.play(track: track, inQueue: tracks)
+                        }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
+                    }
+
+                    if player.currentTrack != nil {
+                        Color.clear
+                            .frame(height: 88)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle(title)
+    }
+}
+
+private struct PlaylistsListView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    @State private var showNewPlaylistAlert: Bool = false
+    @State private var newPlaylistName: String = ""
+
+    var body: some View {
+        Group {
+            if library.playlists.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Playlists")
+                        .font(.headline)
+                    Button("New Playlist") {
+                        newPlaylistName = ""
+                        showNewPlaylistAlert = true
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(library.playlists) { playlist in
+                        NavigationLink {
+                            PlaylistDetailView(playlistId: playlist.id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                ArtworkImageView(
+                                    url: playlist.tracks.first?.highResArtworkURL,
+                                    size: 52,
+                                    cornerRadius: 8
+                                )
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(playlist.name)
+                                        .font(.body.weight(.medium))
+                                        .lineLimit(1)
+                                    Text("\(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+                    .onDelete { offsets in
+                        library.deletePlaylists(at: offsets)
+                    }
+
+                    if player.currentTrack != nil {
+                        Color.clear
+                            .frame(height: 88)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle("Playlists")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    newPlaylistName = ""
+                    showNewPlaylistAlert = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
+            TextField("Playlist name", text: $newPlaylistName)
+            Button("Create") {
+                library.createPlaylist(name: newPlaylistName)
+                Haptics.light()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 }
 
@@ -177,7 +295,6 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: AudioPlayerManager
-    @EnvironmentObject private var settings: AppSettings
 
     @State private var showRenameAlert: Bool = false
     @State private var renameText: String = ""
@@ -194,13 +311,13 @@ struct PlaylistDetailView: View {
                         HStack(spacing: 14) {
                             ArtworkImageView(
                                 url: playlist.tracks.first?.highResArtworkURL,
-                                size: 72,
-                                cornerRadius: 12
+                                size: 74,
+                                cornerRadius: 10
                             )
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(playlist.name)
                                     .font(.title3.bold())
-                                Text("\(playlist.tracks.count) \(playlist.tracks.count == 1 ? "track" : "tracks")")
+                                Text("\(playlist.tracks.count) \(playlist.tracks.count == 1 ? "song" : "songs")")
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
 
@@ -208,11 +325,10 @@ struct PlaylistDetailView: View {
                                     Button {
                                         player.play(track: first, inQueue: playlist.tracks)
                                     } label: {
-                                        Label("Play All", systemImage: "play.fill")
+                                        Label("Play", systemImage: "play.fill")
                                             .font(.subheadline.weight(.semibold))
                                     }
                                     .buttonStyle(.borderedProminent)
-                                    .tint(settings.accentTint.color)
                                     .controlSize(.small)
                                 }
                             }
@@ -220,7 +336,7 @@ struct PlaylistDetailView: View {
                         .padding(.vertical, 6)
                     }
 
-                    Section("Tracks") {
+                    Section {
                         if playlist.tracks.isEmpty {
                             Text("Add tracks using the menu on any song.")
                                 .font(.subheadline)

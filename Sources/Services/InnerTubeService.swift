@@ -167,8 +167,6 @@ actor InnerTubeService {
     private let searchCache = NSCache<NSString, CachedTracksBox>()
     private var visitorDataByClient: [String: String] = [:]
     private var sharedVisitorData: String?
-    private var cachedStreamEntries: Int = 0
-    private var cachedSearchEntries: Int = 0
 
     private static let filterSong = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
 
@@ -183,20 +181,6 @@ actor InnerTubeService {
         self.session = URLSession(configuration: config)
         self.streamCache.countLimit = 60
         self.searchCache.countLimit = 40
-    }
-
-    func cacheMetricsBytes() -> Int {
-        let urlCacheBytes = (session.configuration.urlCache?.currentDiskUsage ?? 0)
-            + (session.configuration.urlCache?.currentMemoryUsage ?? 0)
-        return urlCacheBytes + (cachedStreamEntries * 1_536) + (cachedSearchEntries * 8_192)
-    }
-
-    func clearCaches() {
-        streamCache.removeAllObjects()
-        searchCache.removeAllObjects()
-        session.configuration.urlCache?.removeAllCachedResponses()
-        cachedStreamEntries = 0
-        cachedSearchEntries = 0
     }
 
     // MARK: - Home / Explore
@@ -258,7 +242,6 @@ actor InnerTubeService {
         let tracks = extractSearchTracks(from: root)
         if !tracks.isEmpty {
             searchCache.setObject(CachedTracksBox(tracks), forKey: cacheKey)
-            cachedSearchEntries = min(cachedSearchEntries + 1, 40)
         }
         return tracks
     }
@@ -319,14 +302,76 @@ actor InnerTubeService {
         return tracks
     }
 
-    // MARK: - Stream Resolution (Quality-Aware + 403 Refresh)
+    // MARK: - YouTube Music Native Lyrics Fallback
 
-    func resolveStream(
-        videoId: String,
-        quality: AudioQuality = .high,
-        forceRefresh: Bool = false
-    ) async throws -> StreamInfo {
-        let cacheKey = "\(videoId)_\(quality.rawValue)" as NSString
+    func fetchYouTubeLyrics(videoId: String) async -> String? {
+        let nextPayload: [String: Any] = [
+            "context": makeContext(for: .webRemix, visitor: sharedVisitorData),
+            "videoId": videoId,
+            "isAudioOnly": true
+        ]
+        guard let nextRoot = try? await postJSON(
+            client: .webRemix,
+            endpoint: "next",
+            body: nextPayload,
+            visitor: sharedVisitorData
+        ),
+        let lyricsBrowseId = findLyricsBrowseId(in: nextRoot) else {
+            return nil
+        }
+
+        let browsePayload: [String: Any] = [
+            "context": makeContext(for: .webRemix, visitor: sharedVisitorData),
+            "browseId": lyricsBrowseId
+        ]
+        guard let browseRoot = try? await postJSON(
+            client: .webRemix,
+            endpoint: "browse",
+            body: browsePayload,
+            visitor: sharedVisitorData
+        ) else { return nil }
+
+        return findLyricsDescriptionText(in: browseRoot)
+    }
+
+    private func findLyricsBrowseId(in node: Any) -> String? {
+        if let dict = node as? [String: Any] {
+            if let browseId = dict["browseId"] as? String, browseId.hasPrefix("MPLYt") {
+                return browseId
+            }
+            for (_, value) in dict {
+                if let found = findLyricsBrowseId(in: value) { return found }
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                if let found = findLyricsBrowseId(in: item) { return found }
+            }
+        }
+        return nil
+    }
+
+    private func findLyricsDescriptionText(in node: Any) -> String? {
+        if let dict = node as? [String: Any] {
+            if let shelf = dict["musicDescriptionShelfRenderer"] as? [String: Any],
+               let text = extractRunsText(shelf["description"]),
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+            for (_, value) in dict {
+                if let found = findLyricsDescriptionText(in: value) { return found }
+            }
+        } else if let array = node as? [Any] {
+            for item in array {
+                if let found = findLyricsDescriptionText(in: item) { return found }
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Stream Resolution (Accurate Duration + 403 Refresh)
+
+    func resolveStream(videoId: String, forceRefresh: Bool = false) async throws -> StreamInfo {
+        let cacheKey = videoId as NSString
         if !forceRefresh,
            let cached = streamCache.object(forKey: cacheKey),
            cached.info.expiresAt > Date().addingTimeInterval(60) {
@@ -364,9 +409,8 @@ actor InnerTubeService {
                     continue
                 }
 
-                if let info = extractAudioStream(from: root, clientName: client.clientName, quality: quality) {
+                if let info = extractAudioStream(from: root, clientName: client.clientName) {
                     streamCache.setObject(CachedStreamBox(info), forKey: cacheKey)
-                    cachedStreamEntries = min(cachedStreamEntries + 1, 60)
                     return info
                 }
             } catch {
@@ -482,51 +526,37 @@ actor InnerTubeService {
 
     // MARK: - Stream Extraction
 
-    private func extractAudioStream(
-        from root: [String: Any],
-        clientName: String,
-        quality: AudioQuality
-    ) -> StreamInfo? {
+    private func extractAudioStream(from root: [String: Any], clientName: String) -> StreamInfo? {
         guard let streamingData = root["streamingData"] as? [String: Any] else { return nil }
         let expiresIn = Double((streamingData["expiresInSeconds"] as? String) ?? "") ?? 18000
         let expiresAt = Date().addingTimeInterval(min(expiresIn, 18000))
-        let durationSeconds = (root["videoDetails"] as? [String: Any])
+        let videoDetailsDuration = (root["videoDetails"] as? [String: Any])
             .flatMap { $0["lengthSeconds"] as? String }
             .flatMap(Int.init)
 
         let adaptive = (streamingData["adaptiveFormats"] as? [[String: Any]]) ?? []
         let muxed = (streamingData["formats"] as? [[String: Any]]) ?? []
 
-        let audioMP4 = adaptive.filter { format in
-            guard let urlStr = format["url"] as? String, !urlStr.isEmpty,
-                  let mime = format["mimeType"] as? String else { return false }
-            let lower = mime.lowercased()
-            return lower.contains("audio/mp4") || (lower.contains("audio/") && lower.contains("mp4a"))
-        }
-
-        let selectedAudio: [String: Any]?
-        switch quality {
-        case .high:
-            selectedAudio = audioMP4.max { ($0["bitrate"] as? Int ?? 0) < ($1["bitrate"] as? Int ?? 0) }
-        case .balanced:
-            let target = quality.targetBitrate
-            selectedAudio = audioMP4.min {
-                abs(($0["bitrate"] as? Int ?? 0) - target) < abs(($1["bitrate"] as? Int ?? 0) - target)
+        let audioMP4 = adaptive
+            .filter { format in
+                guard let urlStr = format["url"] as? String, !urlStr.isEmpty,
+                      let mime = format["mimeType"] as? String else { return false }
+                let lower = mime.lowercased()
+                return lower.contains("audio/mp4") || (lower.contains("audio/") && lower.contains("mp4a"))
             }
-        case .dataSaver:
-            selectedAudio = audioMP4.min { ($0["bitrate"] as? Int ?? Int.max) < ($1["bitrate"] as? Int ?? Int.max) }
-        }
+            .sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
 
-        if let best = selectedAudio,
+        if let best = audioMP4.first,
            let urlStr = best["url"] as? String,
            let url = URL(string: urlStr) {
+            let approxSec = (best["approxDurationMs"] as? String).flatMap(Double.init).map { Int($0 / 1000.0) }
             return StreamInfo(
                 url: url,
                 clientName: clientName,
                 mimeType: (best["mimeType"] as? String) ?? "audio/mp4",
                 bitrate: (best["bitrate"] as? Int) ?? 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: durationSeconds
+                durationSeconds: videoDetailsDuration ?? approxSec
             )
         }
 
@@ -538,7 +568,7 @@ actor InnerTubeService {
                 mimeType: "application/vnd.apple.mpegurl",
                 bitrate: 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: durationSeconds
+                durationSeconds: videoDetailsDuration
             )
         }
 
@@ -559,7 +589,7 @@ actor InnerTubeService {
                 mimeType: (best["mimeType"] as? String) ?? "video/mp4",
                 bitrate: (best["bitrate"] as? Int) ?? 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: durationSeconds
+                durationSeconds: videoDetailsDuration
             )
         }
 
