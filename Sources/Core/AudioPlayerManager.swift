@@ -10,6 +10,12 @@ import UIKit
 final class PlaybackProgressStore: ObservableObject {
     @Published var currentTime: TimeInterval = 0
     @Published var duration: TimeInterval = 0
+}
+
+/// Low-frequency publisher (changes only every ~3-5s on line transitions) so the
+/// SyncedLyricsPanel never re-renders all rows on 20fps currentTime ticks.
+@MainActor
+final class PlaybackActiveLineStore: ObservableObject {
     @Published var activeLyricIndex: Int?
 }
 
@@ -36,6 +42,7 @@ final class AudioPlayerManager: ObservableObject {
     @Published var isShowingNowPlaying: Bool = false
 
     let progress = PlaybackProgressStore()
+    let lyricState = PlaybackActiveLineStore()
     let beatPulse = BeatPulseStore()
 
     static let supportedRates: [Float] = [0.75, 1.0, 1.25, 1.5]
@@ -325,7 +332,7 @@ final class AudioPlayerManager: ObservableObject {
         isBuffering = false
         progress.currentTime = 0
         progress.duration = 0
-        progress.activeLyricIndex = nil
+        lyricState.activeLyricIndex = nil
         beatPulse.beatIntensity = 0
         expectedTrackDuration = 0
         lyrics = nil
@@ -530,7 +537,7 @@ final class AudioPlayerManager: ObservableObject {
     private func loadLyrics(for track: Track) {
         lyricsTask?.cancel()
         lyrics = nil
-        progress.activeLyricIndex = nil
+        lyricState.activeLyricIndex = nil
         isLoadingLyrics = true
 
         lyricsTask = Task { [weak self] in
@@ -545,8 +552,8 @@ final class AudioPlayerManager: ObservableObject {
 
     private func updateActiveLyric(for time: TimeInterval) {
         guard let lyrics, lyrics.isSynced, !lyrics.lines.isEmpty else {
-            if progress.activeLyricIndex != nil {
-                progress.activeLyricIndex = nil
+            if lyricState.activeLyricIndex != nil {
+                lyricState.activeLyricIndex = nil
             }
             return
         }
@@ -564,8 +571,8 @@ final class AudioPlayerManager: ObservableObject {
                 high = mid - 1
             }
         }
-        if progress.activeLyricIndex != result {
-            progress.activeLyricIndex = result
+        if lyricState.activeLyricIndex != result {
+            lyricState.activeLyricIndex = result
         }
     }
 

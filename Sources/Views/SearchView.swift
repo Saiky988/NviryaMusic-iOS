@@ -5,209 +5,623 @@ struct SearchView: View {
     @EnvironmentObject private var library: LibraryStore
 
     @State private var query: String = ""
+    @State private var scope: SearchScope = .catalog
+    @State private var activeFilter: SearchFilter = .all
+    @State private var results: [SearchResultItem] = []
     @State private var suggestions: [String] = []
-    @State private var results: [Track] = []
+    @State private var browseCategories: [MoodCategory] = []
     @State private var isSearching: Bool = false
+    @State private var hasSubmitted: Bool = false
     @State private var errorMessage: String?
-    @State private var suggestionTask: Task<Void, Never>?
+
     @State private var searchTask: Task<Void, Never>?
+    @State private var suggestionTask: Task<Void, Never>?
+    @State private var navigationPath = NavigationPath()
+    @FocusState private var isSearchFocused: Bool
+
+    private let categoryColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    emptySearchContent
-                } else if isSearching {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !results.isEmpty {
-                    List {
-                        ForEach(results) { track in
-                            TrackRowView(track: track) {
-                                player.play(track: track, inQueue: results)
-                            }
-                            .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
-                        }
+        NavigationStack(path: $navigationPath) {
+            VStack(spacing: 0) {
+                searchHeaderBar
 
-                        if player.currentTrack != nil {
-                            Color.clear
-                                .frame(height: 98)
-                                .listRowSeparator(.hidden)
-                                .listRowBackground(Color.clear)
+                if !query.isEmpty || isSearchFocused {
+                    Picker("Scope", selection: $scope) {
+                        ForEach(SearchScope.allCases) { item in
+                            Text(item.label).tag(item)
                         }
                     }
-                    .listStyle(.plain)
-                } else if !suggestions.isEmpty {
-                    List {
-                        ForEach(suggestions, id: \.self) { item in
-                            Button {
-                                Haptics.light()
-                                query = item
-                                performSearch(item)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "magnifyingglass")
-                                        .foregroundStyle(.secondary)
-                                    Text(item)
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .listStyle(.plain)
-                } else if let errorMessage {
-                    VStack(spacing: 12) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text(errorMessage)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button("Retry") {
-                            performSearch(query)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding(32)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    VStack(spacing: 10) {
-                        Image(systemName: "music.note")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text("No Results")
-                            .font(.headline)
-                        Text("Try a different song or artist.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
                 }
+
+                if scope == .catalog && hasSubmitted && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    filterPillsBar
+                }
+
+                Divider().opacity(0.4)
+
+                contentBody
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Search")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Artists, Songs, Lyrics and More")
-            .onSubmit(of: .search) {
-                performSearch(query)
+            .navigationBarTitleDisplayMode(isSearchFocused || !query.isEmpty ? .inline : .large)
+            .navigationDestination(for: BrowseDestination.self) { dest in
+                BrowseDestinationView(destination: dest)
             }
-            .onChange(of: query) { newValue in
-                handleQueryChange(newValue)
+            .task {
+                if browseCategories.isEmpty {
+                    await loadBrowseCategories()
+                }
+            }
+        }
+        .onChange(of: query) { newValue in
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                suggestions = []
+                results = []
+                hasSubmitted = false
+                errorMessage = nil
+                searchTask?.cancel()
+                suggestionTask?.cancel()
+                return
+            }
+            if scope == .library {
+                hasSubmitted = true
+                return
+            }
+            hasSubmitted = false
+            fetchSuggestionsDebounced(for: trimmed)
+        }
+        .onChange(of: scope) { newScope in
+            if newScope == .catalog, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, hasSubmitted {
+                performSearch(query, filter: activeFilter, recordHistory: false)
             }
         }
     }
 
+    // MARK: - Search Header Bar
+
+    private var searchHeaderBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                TextField("Artists, Songs, Albums, Lyrics...", text: $query)
+                    .focused($isSearchFocused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit {
+                        submitQuery(query)
+                    }
+
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                        results = []
+                        suggestions = []
+                        hasSubmitted = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            if isSearchFocused || !query.isEmpty {
+                Button("Cancel") {
+                    isSearchFocused = false
+                    query = ""
+                    results = []
+                    suggestions = []
+                    hasSubmitted = false
+                }
+                .font(.body)
+                .foregroundStyle(Brand.accent)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
+        .animation(.easeOut(duration: 0.2), value: isSearchFocused)
+    }
+
+    // MARK: - Filter Pills (Top Results, Songs, Albums, Artists, Playlists)
+
+    private var filterPillsBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(SearchFilter.allCases) { filter in
+                    let isSelected = activeFilter == filter
+                    Button {
+                        Haptics.selection()
+                        activeFilter = filter
+                        performSearch(query, filter: filter, recordHistory: false)
+                    } label: {
+                        Text(filter.label)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? Brand.accent : Color(uiColor: .secondarySystemFill),
+                                in: Capsule(style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+        }
+    }
+
+    // MARK: - Main Content Body
+
     @ViewBuilder
-    private var emptySearchContent: some View {
-        if library.recentSearches.isEmpty {
+    private var contentBody: some View {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            emptyBrowseState
+        } else if scope == .library {
+            librarySearchResults
+        } else if !hasSubmitted {
+            suggestionsView
+        } else if isSearching {
+            VStack(spacing: 12) {
+                ProgressView()
+                Text("Searching...")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorMessage {
+            VStack(spacing: 12) {
+                Text(errorMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button("Retry") {
+                    performSearch(query, filter: activeFilter, recordHistory: false)
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if results.isEmpty {
             VStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 38, weight: .light))
+                    .font(.system(size: 34, weight: .light))
                     .foregroundStyle(.secondary)
-                Text("Find Your Music")
+                Text("No Results for \"\(query)\"")
                     .font(.headline)
-                Text("Search songs, artists, and synced lyrics.")
+                Text("Try a different spelling or filter.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
-                Section {
-                    ForEach(library.recentSearches, id: \.self) { recent in
-                        Button {
-                            Haptics.light()
-                            query = recent
-                            performSearch(recent)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "clock")
-                                    .foregroundStyle(.secondary)
-                                Text(recent)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                library.removeRecentSearch(recent)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Recent Searches")
-                        Spacer()
-                        Button("Clear") {
-                            Haptics.light()
-                            library.clearRecentSearches()
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(Brand.accent)
-                        .textCase(nil)
-                    }
-                }
-
-                if player.currentTrack != nil {
-                    Color.clear
-                        .frame(height: 98)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
-            }
-            .listStyle(.plain)
+            catalogResultsList
         }
     }
 
-    private func handleQueryChange(_ newValue: String) {
-        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        errorMessage = nil
-        if trimmed.isEmpty {
-            suggestionTask?.cancel()
-            searchTask?.cancel()
-            suggestions = []
-            results = []
-            isSearching = false
-            return
+    // MARK: - Empty State (Recent Searches + Browse Categories Grid)
+
+    private var emptyBrowseState: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if !library.recentSearches.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Recently Searched")
+                                .font(.title3.bold())
+                            Spacer()
+                            Button("Clear") {
+                                Haptics.light()
+                                library.clearRecentSearches()
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(Brand.accent)
+                        }
+                        .padding(.horizontal, 20)
+
+                        ForEach(library.recentSearches.prefix(6), id: \.self) { recent in
+                            HStack(spacing: 12) {
+                                Button {
+                                    submitQuery(recent)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "clock")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                        Text(recent)
+                                            .font(.body)
+                                            .foregroundStyle(Color.primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    library.removeRecentSearch(recent)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 6)
+
+                            Divider().padding(.leading, 50)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Browse Categories")
+                        .font(.title3.bold())
+                        .padding(.horizontal, 20)
+
+                    LazyVGrid(columns: categoryColumns, spacing: 12) {
+                        ForEach(displayedCategories) { cat in
+                            Button {
+                                Haptics.light()
+                                if cat.browseId.isEmpty {
+                                    submitQuery(cat.title)
+                                } else {
+                                    navigationPath.append(BrowseDestination.category(
+                                        browseId: cat.browseId,
+                                        params: cat.params,
+                                        title: cat.title
+                                    ))
+                                }
+                            } label: {
+                                ZStack(alignment: .bottomLeading) {
+                                    LinearGradient(
+                                        colors: [cat.accentColor.opacity(0.85), cat.accentColor],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+
+                                    Circle()
+                                        .fill(Color.white.opacity(0.14))
+                                        .frame(width: 72, height: 72)
+                                        .offset(x: 112, y: -32)
+
+                                    Text(cat.title)
+                                        .font(.headline.weight(.bold))
+                                        .foregroundStyle(Color.white)
+                                        .lineLimit(2)
+                                        .padding(14)
+                                }
+                                .frame(height: 92)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .shadow(color: cat.accentColor.opacity(0.22), radius: 6, y: 3)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+            .padding(.top, 16)
+            .padding(.bottom, player.currentTrack != nil ? 124 : 32)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var displayedCategories: [MoodCategory] {
+        if !browseCategories.isEmpty {
+            return Array(browseCategories.prefix(14))
+        }
+        return [
+            MoodCategory(id: "fb_vpop", title: "V-Pop", browseId: "", params: nil, accentColorValue: 0xFFFA2D48),
+            MoodCategory(id: "fb_pop", title: "Pop", browseId: "", params: nil, accentColorValue: 0xFFFF6B35),
+            MoodCategory(id: "fb_chill", title: "Chill", browseId: "", params: nil, accentColorValue: 0xFF3A86FF),
+            MoodCategory(id: "fb_hiphop", title: "Hip-Hop", browseId: "", params: nil, accentColorValue: 0xFF8338EC),
+            MoodCategory(id: "fb_kpop", title: "K-Pop", browseId: "", params: nil, accentColorValue: 0xFFE63946),
+            MoodCategory(id: "fb_rnb", title: "R&B", browseId: "", params: nil, accentColorValue: 0xFF2A9D8F),
+            MoodCategory(id: "fb_workout", title: "Workout", browseId: "", params: nil, accentColorValue: 0xFFF77F00),
+            MoodCategory(id: "fb_focus", title: "Focus", browseId: "", params: nil, accentColorValue: 0xFF457B9D)
+        ]
+    }
+
+    // MARK: - Live Suggestions View
+
+    private var suggestionsView: some View {
+        List {
+            Button {
+                submitQuery(query)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Brand.accent)
+                    Text("Search for \"\(query)\"")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Brand.accent)
+                }
+            }
+
+            ForEach(suggestions, id: \.self) { suggestion in
+                Button {
+                    submitQuery(suggestion)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text(suggestion)
+                            .font(.body)
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        Image(systemName: "arrow.up.left")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    // MARK: - Catalog Results List (Songs, Albums, Artists, Playlists)
+
+    private var catalogResultsList: some View {
+        let allSongTracks = results.compactMap(\.track)
+
+        return List {
+            ForEach(results) { item in
+                switch item.kind {
+                case .song(let track), .video(let track):
+                    TrackRowView(
+                        track: track,
+                        onTap: {
+                            isSearchFocused = false
+                            let q = allSongTracks.isEmpty ? [track] : allSongTracks
+                            player.play(track: track, inQueue: q)
+                        },
+                        onGoToAlbum: { bid, title, thumb in
+                            isSearchFocused = false
+                            navigationPath.append(BrowseDestination.album(browseId: bid, title: title, thumbnailURL: thumb))
+                        },
+                        onGoToArtist: { bid, name, thumb in
+                            isSearchFocused = false
+                            navigationPath.append(BrowseDestination.artist(browseId: bid, name: name, thumbnailURL: thumb))
+                        }
+                    )
+                    .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+
+                case .artist(let browseId):
+                    Button {
+                        isSearchFocused = false
+                        Haptics.light()
+                        navigationPath.append(BrowseDestination.artist(
+                            browseId: browseId,
+                            name: item.title,
+                            thumbnailURL: item.thumbnailURL
+                        ))
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkImageView(candidates: item.artworkCandidates, size: 52, cornerRadius: 26)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                                Text(item.subtitle.isEmpty ? "Artist" : item.subtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+
+                case .album(let browseId), .playlist(let browseId):
+                    Button {
+                        isSearchFocused = false
+                        Haptics.light()
+                        navigationPath.append(BrowseDestination.album(
+                            browseId: browseId,
+                            title: item.title,
+                            thumbnailURL: item.thumbnailURL
+                        ))
+                    } label: {
+                        HStack(spacing: 12) {
+                            ArtworkImageView(candidates: item.artworkCandidates, size: 52, cornerRadius: 8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                                Text(item.subtitle.isEmpty ? item.typeLabel : "\(item.typeLabel) · \(item.subtitle)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
+                }
+            }
+
+            if player.currentTrack != nil {
+                Color.clear
+                    .frame(height: 108)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    // MARK: - Local Library Search Results
+
+    private var librarySearchResults: some View {
+        let localTracks = library.searchLocalTracks(query: query)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matchedAlbums = library.savedAlbums.filter {
+            $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q)
         }
 
-        results = []
+        return Group {
+            if localTracks.isEmpty && matchedAlbums.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "music.note.list")
+                        .font(.system(size: 34, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Matches in Your Library")
+                        .font(.headline)
+                    Button("Search Nvirya Music Instead") {
+                        scope = .catalog
+                        submitQuery(query)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Brand.accent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    if !matchedAlbums.isEmpty {
+                        Section("Saved Albums") {
+                            ForEach(matchedAlbums) { album in
+                                Button {
+                                    navigationPath.append(BrowseDestination.album(
+                                        browseId: album.id,
+                                        title: album.title,
+                                        thumbnailURL: album.thumbnailURL
+                                    ))
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ArtworkImageView(candidates: album.artworkCandidates, size: 48, cornerRadius: 8)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(album.title)
+                                                .font(.body.weight(.medium))
+                                                .foregroundStyle(Color.primary)
+                                                .lineLimit(1)
+                                            Text(album.artist)
+                                                .font(.subheadline)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    if !localTracks.isEmpty {
+                        Section("Songs") {
+                            ForEach(localTracks) { track in
+                                TrackRowView(track: track) {
+                                    isSearchFocused = false
+                                    player.play(track: track, inQueue: localTracks)
+                                }
+                            }
+                        }
+                    }
+
+                    if player.currentTrack != nil {
+                        Color.clear
+                            .frame(height: 108)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    private func submitQuery(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        query = trimmed
+        isSearchFocused = false
+        hasSubmitted = true
+        if scope == .catalog {
+            performSearch(trimmed, filter: activeFilter, recordHistory: true)
+        }
+    }
+
+    private func fetchSuggestionsDebounced(for text: String) {
         suggestionTask?.cancel()
         suggestionTask = Task {
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            try? await Task.sleep(nanoseconds: 220_000_000)
             guard !Task.isCancelled else { return }
-            let fetched = await InnerTubeService.shared.searchSuggestions(input: trimmed)
+            let fetched = await InnerTubeService.shared.searchSuggestions(input: text)
             guard !Task.isCancelled else { return }
             suggestions = fetched
         }
     }
 
-    private func performSearch(_ text: String) {
+    private func performSearch(_ text: String, filter: SearchFilter, recordHistory: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-
-        suggestionTask?.cancel()
+        if recordHistory {
+            library.recordSearch(trimmed)
+        }
         searchTask?.cancel()
-        library.recordSearch(trimmed)
         isSearching = true
         errorMessage = nil
 
         searchTask = Task {
             do {
-                let tracks = try await InnerTubeService.shared.searchSongs(query: trimmed)
+                let found = try await InnerTubeService.shared.search(query: trimmed, filter: filter)
                 guard !Task.isCancelled else { return }
-                results = tracks
+                results = found
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
             }
             isSearching = false
+        }
+    }
+
+    private func loadBrowseCategories() async {
+        guard let explore = try? await InnerTubeService.shared.fetchExploreFeed() else { return }
+        let cats = explore.sections.flatMap(\.moodCategories)
+        if !cats.isEmpty {
+            browseCategories = cats
         }
     }
 }

@@ -4,6 +4,7 @@ import Foundation
 final class LibraryStore: ObservableObject {
     @Published private(set) var favorites: [Track] = []
     @Published private(set) var playlists: [Playlist] = []
+    @Published private(set) var savedAlbums: [SavedAlbum] = []
     @Published private(set) var recentlyPlayed: [Track] = []
     @Published private(set) var recentSearches: [String] = []
 
@@ -13,6 +14,7 @@ final class LibraryStore: ObservableObject {
     private struct Snapshot: Codable {
         var favorites: [Track]
         var playlists: [Playlist]?
+        var savedAlbums: [SavedAlbum]?
         var recentlyPlayed: [Track]
         var recentSearches: [String]
     }
@@ -41,6 +43,26 @@ final class LibraryStore: ObservableObject {
         } else {
             favorites.insert(track, at: 0)
         }
+        scheduleSave()
+    }
+
+    // MARK: - Saved Albums & Playlists
+
+    func isAlbumSaved(_ browseId: String) -> Bool {
+        savedAlbums.contains { $0.id == browseId }
+    }
+
+    func toggleSavedAlbum(_ album: SavedAlbum) {
+        if let idx = savedAlbums.firstIndex(where: { $0.id == album.id }) {
+            savedAlbums.remove(at: idx)
+        } else {
+            savedAlbums.insert(album, at: 0)
+        }
+        scheduleSave()
+    }
+
+    func removeSavedAlbums(at offsets: IndexSet) {
+        savedAlbums.remove(atOffsets: offsets)
         scheduleSave()
     }
 
@@ -92,7 +114,7 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
-    // MARK: - History
+    // MARK: - History & Local Library Search
 
     func recordPlay(_ track: Track) {
         recentlyPlayed.removeAll { $0.id == track.id }
@@ -134,6 +156,44 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Searches across Favorites, Playlists, and Recently Played without duplicates.
+    func searchLocalTracks(query: String) -> [Track] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        var seen = Set<String>()
+        var results: [Track] = []
+        let pool = favorites + recentlyPlayed + playlists.flatMap(\.tracks)
+        for track in pool where !seen.contains(track.id) {
+            if track.title.lowercased().contains(q)
+                || track.artist.lowercased().contains(q)
+                || (track.album?.lowercased().contains(q) ?? false) {
+                seen.insert(track.id)
+                results.append(track)
+            }
+        }
+        return results
+    }
+
+    /// Unique artists from the user's library (favorites + recently played).
+    var uniqueArtists: [(name: String, artistId: String?, tracks: [Track])] {
+        var map: [String: (name: String, artistId: String?, tracks: [Track])] = [:]
+        var seenTrack = Set<String>()
+        for track in (favorites + recentlyPlayed) where !seenTrack.contains(track.id) {
+            seenTrack.insert(track.id)
+            let key = track.artist.lowercased()
+            if var entry = map[key] {
+                entry.tracks.append(track)
+                if entry.artistId == nil, let aid = track.artistId {
+                    entry.artistId = aid
+                }
+                map[key] = entry
+            } else {
+                map[key] = (name: track.artist, artistId: track.artistId, tracks: [track])
+            }
+        }
+        return map.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     // MARK: - Persistence
 
     private func load() {
@@ -143,6 +203,7 @@ final class LibraryStore: ObservableObject {
         }
         self.favorites = snapshot.favorites
         self.playlists = snapshot.playlists ?? []
+        self.savedAlbums = snapshot.savedAlbums ?? []
         self.recentlyPlayed = snapshot.recentlyPlayed
         self.recentSearches = snapshot.recentSearches
     }
@@ -151,6 +212,7 @@ final class LibraryStore: ObservableObject {
         let snapshot = Snapshot(
             favorites: favorites,
             playlists: playlists,
+            savedAlbums: savedAlbums,
             recentlyPlayed: recentlyPlayed,
             recentSearches: recentSearches
         )

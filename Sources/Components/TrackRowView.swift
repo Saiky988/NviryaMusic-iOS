@@ -2,10 +2,27 @@ import SwiftUI
 
 struct TrackRowView: View {
     let track: Track
+    let rank: Int?
     let onTap: () -> Void
+    let onGoToAlbum: ((String, String, String?) -> Void)?
+    let onGoToArtist: ((String, String, String?) -> Void)?
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+
+    init(
+        track: Track,
+        rank: Int? = nil,
+        onTap: @escaping () -> Void,
+        onGoToAlbum: ((String, String, String?) -> Void)? = nil,
+        onGoToArtist: ((String, String, String?) -> Void)? = nil
+    ) {
+        self.track = track
+        self.rank = rank
+        self.onTap = onTap
+        self.onGoToAlbum = onGoToAlbum
+        self.onGoToArtist = onGoToArtist
+    }
 
     private var isCurrent: Bool {
         player.currentTrack?.id == track.id
@@ -14,11 +31,18 @@ struct TrackRowView: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
+                if let rank {
+                    Text("\(rank)")
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(rank <= 3 ? Brand.accent : Color.secondary)
+                        .frame(width: 24, alignment: .center)
+                }
+
                 ZStack {
-                    ArtworkImageView(candidates: track.highResArtworkCandidates, size: 48, cornerRadius: 7)
+                    ArtworkImageView(candidates: track.highResArtworkCandidates, size: 48, cornerRadius: 8)
                     if isCurrent {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(Color.black.opacity(0.4))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.black.opacity(0.42))
                             .frame(width: 48, height: 48)
                         Image(systemName: player.isPlaying ? "waveform" : "pause.fill")
                             .font(.subheadline.weight(.semibold))
@@ -32,10 +56,17 @@ struct TrackRowView: View {
                         .foregroundStyle(isCurrent ? Brand.accent : Color.primary)
                         .lineLimit(1)
 
-                    Text(track.artist)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(track.artist)
+                            .lineLimit(1)
+                        if let album = track.album, !album.isEmpty {
+                            Text("·")
+                            Text(album)
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -60,6 +91,22 @@ struct TrackRowView: View {
                             library.isFavorite(track) ? "Undo Favorite" : "Favorite",
                             systemImage: library.isFavorite(track) ? "star.slash" : "star"
                         )
+                    }
+
+                    if let albumId = track.albumId, let onGoToAlbum {
+                        Button {
+                            onGoToAlbum(albumId, track.album ?? track.title, track.thumbnailURL)
+                        } label: {
+                            Label("Go to Album", systemImage: "square.stack")
+                        }
+                    }
+
+                    if let artistId = track.artistId, let onGoToArtist {
+                        Button {
+                            onGoToArtist(artistId, track.artist, track.thumbnailURL)
+                        } label: {
+                            Label("Go to Artist", systemImage: "music.mic")
+                        }
                     }
 
                     if !library.playlists.isEmpty {

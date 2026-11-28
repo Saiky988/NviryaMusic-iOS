@@ -27,10 +27,25 @@ struct LibraryView: View {
                         Divider().padding(.leading, 56)
 
                         NavigationLink {
-                            TrackCollectionView(
-                                title: "Favorites",
-                                kind: .favorites
-                            )
+                            LibraryArtistsView()
+                        } label: {
+                            categoryRow(title: "Artists", icon: "music.mic")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 56)
+
+                        NavigationLink {
+                            SavedAlbumsView()
+                        } label: {
+                            categoryRow(title: "Albums", icon: "square.stack")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 56)
+
+                        NavigationLink {
+                            TrackCollectionView(title: "Favorites", kind: .favorites)
                         } label: {
                             categoryRow(title: "Favorites", icon: "star")
                         }
@@ -39,12 +54,9 @@ struct LibraryView: View {
                         Divider().padding(.leading, 56)
 
                         NavigationLink {
-                            TrackCollectionView(
-                                title: "Recently Played",
-                                kind: .recentlyPlayed
-                            )
+                            TrackCollectionView(title: "Recently Played", kind: .recentlyPlayed)
                         } label: {
-                            categoryRow(title: "Recently Played", icon: "music.note")
+                            categoryRow(title: "Recently Played", icon: "clock")
                         }
                         .buttonStyle(.plain)
 
@@ -159,10 +171,13 @@ struct LibraryView: View {
                         .padding(.horizontal, 20)
                     }
                 }
-                .padding(.bottom, player.currentTrack != nil ? 114 : 28)
+                .padding(.bottom, player.currentTrack != nil ? 124 : 32)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Library")
+            .navigationDestination(for: BrowseDestination.self) { dest in
+                BrowseDestinationView(destination: dest)
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
@@ -193,7 +208,7 @@ struct LibraryView: View {
 
             Text(title)
                 .font(.title3)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.primary)
 
             Spacer()
 
@@ -206,6 +221,196 @@ struct LibraryView: View {
         .contentShape(Rectangle())
     }
 }
+
+// MARK: - Saved Albums View
+
+private struct SavedAlbumsView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 16),
+        GridItem(.flexible(), spacing: 16)
+    ]
+
+    var body: some View {
+        Group {
+            if library.savedAlbums.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "square.stack")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Saved Albums")
+                        .font(.headline)
+                    Text("Tap the + button on any album or playlist to save it here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: gridColumns, spacing: 20) {
+                        ForEach(library.savedAlbums) { album in
+                            NavigationLink(
+                                value: BrowseDestination.album(
+                                    browseId: album.id,
+                                    title: album.title,
+                                    thumbnailURL: album.thumbnailURL
+                                )
+                            ) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    GeometryReader { geo in
+                                        ArtworkImageView(
+                                            candidates: album.artworkCandidates,
+                                            size: geo.size.width,
+                                            cornerRadius: 10
+                                        )
+                                        .shadow(color: Color.black.opacity(0.08), radius: 5, y: 2)
+                                    }
+                                    .aspectRatio(1, contentMode: .fit)
+
+                                    Text(album.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(1)
+
+                                    Text(album.artist.isEmpty ? (album.isPlaylist ? "Playlist" : "Album") : album.artist)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    Haptics.light()
+                                    library.toggleSavedAlbum(album)
+                                } label: {
+                                    Label("Remove from Library", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, player.currentTrack != nil ? 124 : 32)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle("Albums")
+    }
+}
+
+// MARK: - Library Artists View
+
+private struct LibraryArtistsView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        let artists = library.uniqueArtists
+
+        Group {
+            if artists.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "music.mic")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Artists Yet")
+                        .font(.headline)
+                    Text("Artists from songs you play or favorite will appear here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    ForEach(artists, id: \.name) { entry in
+                        if let artistId = entry.artistId {
+                            NavigationLink(
+                                value: BrowseDestination.artist(
+                                    browseId: artistId,
+                                    name: entry.name,
+                                    thumbnailURL: entry.tracks.first?.thumbnailURL
+                                )
+                            ) {
+                                artistRow(entry)
+                            }
+                        } else {
+                            NavigationLink {
+                                LocalArtistSongsView(artistName: entry.name, tracks: entry.tracks)
+                            } label: {
+                                artistRow(entry)
+                            }
+                        }
+                    }
+
+                    if player.currentTrack != nil {
+                        Color.clear
+                            .frame(height: 108)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle("Artists")
+    }
+
+    private func artistRow(_ entry: (name: String, artistId: String?, tracks: [Track])) -> some View {
+        HStack(spacing: 12) {
+            ArtworkImageView(
+                candidates: entry.tracks.first?.highResArtworkCandidates ?? [],
+                size: 46,
+                cornerRadius: 23
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text("\(entry.tracks.count) \(entry.tracks.count == 1 ? "song" : "songs")")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct LocalArtistSongsView: View {
+    let artistName: String
+    let tracks: [Track]
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        List {
+            ForEach(tracks) { track in
+                TrackRowView(track: track) {
+                    player.play(track: track, inQueue: tracks)
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
+            }
+            if player.currentTrack != nil {
+                Color.clear
+                    .frame(height: 108)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle(artistName)
+    }
+}
+
+// MARK: - Track Collection (Favorites / Recently Played)
 
 private struct TrackCollectionView: View {
     enum Kind {
@@ -269,7 +474,7 @@ private struct TrackCollectionView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 96)
+                            .frame(height: 108)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -292,6 +497,8 @@ private struct TrackCollectionView: View {
     }
 }
 
+// MARK: - Playlists
+
 private struct PlaylistsListView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: AudioPlayerManager
@@ -313,6 +520,7 @@ private struct PlaylistsListView: View {
                         showNewPlaylistAlert = true
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(Brand.accent)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -345,7 +553,7 @@ private struct PlaylistsListView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 96)
+                            .frame(height: 108)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -415,6 +623,7 @@ struct PlaylistDetailView: View {
                                             .font(.subheadline.weight(.semibold))
                                     }
                                     .buttonStyle(.borderedProminent)
+                                    .tint(Brand.accent)
                                     .controlSize(.small)
                                 }
                             }
@@ -445,7 +654,7 @@ struct PlaylistDetailView: View {
                     if player.currentTrack != nil {
                         Section {
                             Color.clear
-                                .frame(height: 96)
+                                .frame(height: 108)
                                 .listRowBackground(Color.clear)
                         }
                     }

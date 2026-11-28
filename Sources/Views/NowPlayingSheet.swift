@@ -99,6 +99,7 @@ struct NowPlayingSheet: View {
                             }
                         case .lyrics:
                             SyncedLyricsPanel(
+                                lyricState: player.lyricState,
                                 progress: player.progress,
                                 lyrics: player.lyrics,
                                 isLoading: player.isLoadingLyrics,
@@ -1051,238 +1052,31 @@ private enum LyricRowLayout {
     }
 }
 
-private struct SyncedLyricsPanel: View {
-    @ObservedObject var progress: PlaybackProgressStore
-    let lyrics: LyricsResult?
-    let isLoading: Bool
-    let isPlaying: Bool
-    let controlsVisible: Bool
-    let highlightMode: LyricsHighlightMode
-    let availableWidth: CGFloat
-    let onSeek: (TimeInterval) -> Void
-    let onUserInteraction: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Group {
-            if isLoading {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .tint(.white)
-                    Text("Loading Lyrics...")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.white.opacity(0.7))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let lyrics, !lyrics.lines.isEmpty {
-                let useWordSweep: Bool = {
-                    switch highlightMode {
-                    case .auto: return true
-                    case .wordByWord: return true
-                    case .lineByLine: return false
-                    }
-                }()
-
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 28) {
-                            if lyrics.isSynced,
-                               let firstTime = lyrics.lines.first?.time,
-                               firstTime > 2.0,
-                               progress.activeLyricIndex == nil {
-                                IntroPulseDots(isPlaying: isPlaying)
-                                    .padding(.top, 12)
-                                    .id(-1)
-                            }
-
-                            ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
-                                let activeIdx = progress.activeLyricIndex
-                                let isActive = lyrics.isSynced && activeIdx == index
-                                let isPast = lyrics.isSynced && (activeIdx.map { index < $0 } ?? false)
-                                let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
-                                let nextTime: TimeInterval = {
-                                    if index + 1 < lyrics.lines.count {
-                                        return lyrics.lines[index + 1].time
-                                    }
-                                    return max(progress.duration, line.time + 4.0)
-                                }()
-
-                                Button {
-                                    if lyrics.isSynced {
-                                        Haptics.light()
-                                        onSeek(line.time)
-                                    }
-                                    onUserInteraction()
-                                } label: {
-                                    CascadingLyricBlock(
-                                        line: line,
-                                        lineStart: line.time,
-                                        lineEnd: nextTime,
-                                        currentTime: progress.currentTime,
-                                        activeIndex: activeIdx,
-                                        isSynced: lyrics.isSynced,
-                                        isActive: isActive,
-                                        isPast: isPast,
-                                        distance: distance,
-                                        useWordSweep: useWordSweep,
-                                        availableWidth: availableWidth,
-                                        reduceMotion: reduceMotion
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .id(index)
-                            }
-
-                            Text("Lyrics provided by \(lyrics.provider)")
-                                .font(.caption)
-                                .foregroundStyle(Color.white.opacity(0.4))
-                                .padding(.top, 14)
-                        }
-                        .padding(.horizontal, 26)
-                        .padding(.top, 26)
-                        .padding(.bottom, controlsVisible ? 64 : 140)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 6).onChanged { _ in
-                            onUserInteraction()
-                        }
-                    )
-                    .mask(
-                        LinearGradient(
-                            stops: [
-                                .init(color: .clear, location: 0.0),
-                                .init(color: .black, location: 0.08),
-                                .init(color: .black, location: 0.85),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .onChange(of: progress.activeLyricIndex) { newIndex in
-                        guard let newIndex else { return }
-                        withAnimation(.spring(response: 0.92, dampingFraction: 0.74)) {
-                            proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.25))
-                        }
-                    }
-                    .onAppear {
-                        if let current = progress.activeLyricIndex {
-                            proxy.scrollTo(current, anchor: UnitPoint(x: 0.5, y: 0.25))
-                        }
-                    }
-                }
-            } else {
-                VStack(spacing: 10) {
-                    Image(systemName: "quote.bubble")
-                        .font(.system(size: 36))
-                        .foregroundStyle(Color.white.opacity(0.5))
-                    Text("No Lyrics Available")
-                        .font(.headline)
-                        .foregroundStyle(Color.white)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    onUserInteraction()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Renders each measured visual row of a lyric stanza independently so every visual line
-/// cascades with smooth elastic spring delay, zero mid-word breaks, and seamless fade-out.
-private struct CascadingLyricBlock: View {
+private struct PreparedLyricLine: Identifiable {
+    let id: Int
     let line: LyricLine
-    let lineStart: TimeInterval
-    let lineEnd: TimeInterval
-    let currentTime: TimeInterval
-    let activeIndex: Int?
-    let isSynced: Bool
-    let isActive: Bool
-    let isPast: Bool
-    let distance: Int
-    let useWordSweep: Bool
-    let availableWidth: CGFloat
-    let reduceMotion: Bool
+    let rows: [[String]]
+    let wordRanges: [(start: TimeInterval, end: TimeInterval)]
 
-    var body: some View {
-        let rows = LyricRowLayout.visualRows(for: line.text, maxWidth: availableWidth)
-        let allWords = rows.flatMap { $0 }
-        let wordRanges = Self.computeWordRanges(
-            words: allWords,
-            timedWords: line.words,
-            lineStart: lineStart,
-            lineEnd: lineEnd
-        )
-
-        let baseOpacity: Double = {
-            if !isSynced { return 0.88 }
-            if isActive { return 1.0 }
-            switch distance {
-            case 1: return 0.40
-            case 2: return 0.26
-            default: return 0.16
-            }
-        }()
-        let targetBlur: CGFloat = {
-            if !isSynced || isActive { return 0 }
-            switch distance {
-            case 1: return 0.85
-            case 2: return 1.65
-            default: return 2.35
-            }
-        }()
-        let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.06, 0.34)
-        // Keep LiquidWordRow mounted for distance <= 1 so the just-finished line fades out smoothly
-        // instead of swapping view identity and snapping abruptly to gray.
-        let keepWordRowMounted = isSynced && useWordSweep && distance <= 1
-
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, rowWords in
-                let rowDelay = blockDelay + (reduceMotion ? 0 : Double(rowIdx) * 0.07)
-                let priorWords = rows.prefix(rowIdx).reduce(0) { $0 + $1.count }
-
-                Group {
-                    if keepWordRowMounted {
-                        LiquidWordRow(
-                            rowWords: rowWords,
-                            priorWordIndex: priorWords,
-                            wordRanges: wordRanges,
-                            currentTime: currentTime,
-                            isActive: isActive,
-                            isPast: isPast,
-                            baseOpacity: isActive ? 0.34 : baseOpacity,
-                            reduceMotion: reduceMotion
-                        )
-                    } else {
-                        Text(rowWords.joined(separator: " "))
-                            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(baseOpacity))
-                            .shadow(
-                                color: isActive ? Color.white.opacity(0.28) : Color.clear,
-                                radius: isActive ? 9 : 0
-                            )
-                            .animation(.easeOut(duration: 0.48), value: isActive)
-                    }
-                }
-                .blur(radius: targetBlur)
-                .scaleEffect(isActive ? 1.012 : 0.99, anchor: .leading)
-                .offset(y: isActive ? -0.8 : 0.8)
-                .animation(
-                    .spring(response: 0.80, dampingFraction: 0.70).delay(rowDelay),
-                    value: activeIndex
-                )
-            }
+    static func build(lines: [LyricLine], duration: TimeInterval, availableWidth: CGFloat) -> [PreparedLyricLine] {
+        lines.enumerated().map { index, line in
+            let rows = LyricRowLayout.visualRows(for: line.text, maxWidth: availableWidth)
+            let allWords = rows.flatMap { $0 }
+            let nextTime: TimeInterval = (index + 1 < lines.count)
+                ? lines[index + 1].time
+                : max(duration, line.time + 4.0)
+            let ranges = computeWordRanges(
+                words: allWords,
+                timedWords: line.words,
+                lineStart: line.time,
+                lineEnd: nextTime
+            )
+            return PreparedLyricLine(id: line.id, line: line, rows: rows, wordRanges: ranges)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Computes even, character-weighted [start, end] time intervals for every word so the sweep
-    /// glides at a uniform visual speed and finishes cleanly before the next line starts.
+    /// Computes even, character-weighted [start, end] time intervals once per song/width change
+    /// instead of recalculating every 50ms.
     private static func computeWordRanges(
         words: [String],
         timedWords: [LyricWord]?,
@@ -1318,64 +1112,282 @@ private struct CascadingLyricBlock: View {
     }
 }
 
-/// Renders one measured visual row with uniform left-to-right liquid sweep and smooth fade-out
-/// when transitioning to the next line.
-private struct LiquidWordRow: View {
-    let rowWords: [String]
-    let priorWordIndex: Int
-    let wordRanges: [(start: TimeInterval, end: TimeInterval)]
-    let currentTime: TimeInterval
+private struct SyncedLyricsPanel: View {
+    @ObservedObject var lyricState: PlaybackActiveLineStore
+    let progress: PlaybackProgressStore
+    let lyrics: LyricsResult?
+    let isLoading: Bool
+    let isPlaying: Bool
+    let controlsVisible: Bool
+    let highlightMode: LyricsHighlightMode
+    let availableWidth: CGFloat
+    let onSeek: (TimeInterval) -> Void
+    let onUserInteraction: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var preparedLines: [PreparedLyricLine] = []
+    @State private var lastPreparedWidth: CGFloat = 0
+
+    var body: some View {
+        Group {
+            if isLoading {
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .tint(.white)
+                    Text("Loading Lyrics...")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let lyrics, !lyrics.lines.isEmpty {
+                let useWordSweep: Bool = {
+                    switch highlightMode {
+                    case .auto: return true
+                    case .wordByWord: return true
+                    case .lineByLine: return false
+                    }
+                }()
+                let activeIdx = lyricState.activeLyricIndex
+
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 28) {
+                            if lyrics.isSynced,
+                               let firstTime = lyrics.lines.first?.time,
+                               firstTime > 2.0,
+                               activeIdx == nil {
+                                IntroPulseDots(isPlaying: isPlaying)
+                                    .padding(.top, 12)
+                                    .id(-1)
+                            }
+
+                            ForEach(Array(preparedLines.enumerated()), id: \.element.id) { index, prepared in
+                                let isActive = lyrics.isSynced && activeIdx == index
+                                let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
+
+                                Button {
+                                    if lyrics.isSynced {
+                                        Haptics.light()
+                                        onSeek(prepared.line.time)
+                                    }
+                                    onUserInteraction()
+                                } label: {
+                                    CascadingLyricBlock(
+                                        prepared: prepared,
+                                        progress: progress,
+                                        activeIndex: activeIdx,
+                                        isSynced: lyrics.isSynced,
+                                        isActive: isActive,
+                                        distance: distance,
+                                        useWordSweep: useWordSweep,
+                                        reduceMotion: reduceMotion
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .id(index)
+                            }
+
+                            Text("Lyrics provided by \(lyrics.provider)")
+                                .font(.caption)
+                                .foregroundStyle(Color.white.opacity(0.4))
+                                .padding(.top, 14)
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.top, 26)
+                        .padding(.bottom, controlsVisible ? 64 : 140)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 6).onChanged { _ in
+                            onUserInteraction()
+                        }
+                    )
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.08),
+                                .init(color: .black, location: 0.85),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .onChange(of: lyricState.activeLyricIndex) { newIndex in
+                        guard let newIndex else { return }
+                        withAnimation(.spring(response: 0.86, dampingFraction: 0.78)) {
+                            proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.25))
+                        }
+                    }
+                    .onAppear {
+                        rebuildPreparedLinesIfNeeded(force: true)
+                        if let current = lyricState.activeLyricIndex {
+                            proxy.scrollTo(current, anchor: UnitPoint(x: 0.5, y: 0.25))
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 10) {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 36))
+                        .foregroundStyle(Color.white.opacity(0.5))
+                    Text("No Lyrics Available")
+                        .font(.headline)
+                        .foregroundStyle(Color.white)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    onUserInteraction()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: lyrics) { _ in
+            rebuildPreparedLinesIfNeeded(force: true)
+        }
+        .onChange(of: availableWidth) { _ in
+            rebuildPreparedLinesIfNeeded(force: false)
+        }
+    }
+
+    private func rebuildPreparedLinesIfNeeded(force: Bool) {
+        let roundedWidth = (availableWidth / 4).rounded() * 4
+        if !force && abs(roundedWidth - lastPreparedWidth) < 4 && !preparedLines.isEmpty {
+            return
+        }
+        lastPreparedWidth = roundedWidth
+        guard let lyrics, !lyrics.lines.isEmpty else {
+            preparedLines = []
+            return
+        }
+        preparedLines = PreparedLyricLine.build(
+            lines: lyrics.lines,
+            duration: progress.duration,
+            availableWidth: max(180, roundedWidth)
+        )
+    }
+}
+
+/// Renders each pre-measured visual row of a lyric stanza independently.
+/// Only the single active line observes 20fps playback progress; all inactive rows stay static and GPU-cached.
+private struct CascadingLyricBlock: View {
+    let prepared: PreparedLyricLine
+    let progress: PlaybackProgressStore
+    let activeIndex: Int?
+    let isSynced: Bool
     let isActive: Bool
-    let isPast: Bool
-    let baseOpacity: Double
+    let distance: Int
+    let useWordSweep: Bool
     let reduceMotion: Bool
 
     var body: some View {
+        let baseOpacity: Double = {
+            if !isSynced { return 0.88 }
+            if isActive { return 1.0 }
+            switch distance {
+            case 1: return 0.40
+            case 2: return 0.26
+            default: return 0.16
+            }
+        }()
+        let targetBlur: CGFloat = {
+            if !isSynced || isActive { return 0 }
+            switch distance {
+            case 1: return 0.85
+            case 2: return 1.65
+            default: return 2.35
+            }
+        }()
+        let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.055, 0.30)
+
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(prepared.rows.enumerated()), id: \.offset) { rowIdx, rowWords in
+                let rowDelay = blockDelay + (reduceMotion ? 0 : Double(rowIdx) * 0.065)
+                let priorWords = prepared.rows.prefix(rowIdx).reduce(0) { $0 + $1.count }
+
+                Group {
+                    if isActive && isSynced && useWordSweep {
+                        ActiveLiquidWordRow(
+                            progress: progress,
+                            rowWords: rowWords,
+                            priorWordIndex: priorWords,
+                            wordRanges: prepared.wordRanges,
+                            reduceMotion: reduceMotion
+                        )
+                    } else {
+                        Text(rowWords.joined(separator: " "))
+                            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
+                            .foregroundStyle(Color.white.opacity(baseOpacity))
+                            .shadow(
+                                color: isActive ? Color.white.opacity(0.28) : Color.clear,
+                                radius: isActive ? 9 : 0
+                            )
+                            .animation(.easeOut(duration: 0.48), value: isActive)
+                    }
+                }
+                .blur(radius: targetBlur)
+                .scaleEffect(isActive ? 1.012 : 0.99, anchor: .leading)
+                .offset(y: isActive ? -0.8 : 0.8)
+                .animation(
+                    .spring(response: 0.78, dampingFraction: 0.72).delay(rowDelay),
+                    value: activeIndex
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Isolated 20fps observer mounted ONLY on the currently active lyric line.
+private struct ActiveLiquidWordRow: View {
+    @ObservedObject var progress: PlaybackProgressStore
+    let rowWords: [String]
+    let priorWordIndex: Int
+    let wordRanges: [(start: TimeInterval, end: TimeInterval)]
+    let reduceMotion: Bool
+
+    var body: some View {
+        let now = progress.currentTime
         HStack(alignment: .firstTextBaseline, spacing: LyricRowLayout.wordSpacing) {
             ForEach(Array(rowWords.enumerated()), id: \.offset) { localIdx, word in
                 let globalIdx = priorWordIndex + localIdx
-                let progress = wordProgress(at: globalIdx)
+                let wordProgress = progressForWord(at: globalIdx, now: now)
                 LiquidWordToken(
                     word: word,
-                    progress: progress,
-                    isActive: isActive,
-                    baseOpacity: baseOpacity,
+                    progress: wordProgress,
                     reduceMotion: reduceMotion
                 )
             }
         }
     }
 
-    private func wordProgress(at globalIdx: Int) -> Double {
-        if isPast { return 1.0 }
-        guard isActive, wordRanges.indices.contains(globalIdx) else { return 0.0 }
+    private func progressForWord(at globalIdx: Int, now: TimeInterval) -> Double {
+        guard wordRanges.indices.contains(globalIdx) else { return 0.0 }
         let range = wordRanges[globalIdx]
         let span = max(0.08, range.end - range.start)
-        return min(max((currentTime - range.start) / span, 0), 1)
+        return min(max((now - range.start) / span, 0), 1)
     }
 }
 
 private struct LiquidWordToken: View {
     let word: String
     let progress: Double
-    let isActive: Bool
-    let baseOpacity: Double
     let reduceMotion: Bool
 
     var body: some View {
         let p = min(max(progress, 0), 1)
         let softEdge = 0.24
-        // Band travels cleanly from [-softEdge, 0] (0% lit) to [1, 1 + softEdge] (100% solid white)
         let trail = p * (1.0 + softEdge) - softEdge
         let lead = trail + softEdge
-        // Subtle 0.7pt upward float (within 0.25-1pt range) only while active
-        let lift: CGFloat = (reduceMotion || !isActive) ? 0 : CGFloat(-0.7 * p)
+        let lift: CGFloat = reduceMotion ? 0 : CGFloat(-0.7 * p)
 
         Text(word)
             .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(Color.white.opacity(baseOpacity))
+            .foregroundStyle(Color.white.opacity(0.34))
             .overlay(
                 Text(word)
                     .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
@@ -1393,16 +1405,13 @@ private struct LiquidWordToken: View {
                             endPoint: UnitPoint(x: lead, y: 0.5)
                         )
                     )
-                    .opacity(isActive ? 1.0 : 0.0)
-                    .animation(.easeOut(duration: 0.52), value: isActive)
             )
             .shadow(
-                color: Color.white.opacity(isActive ? (0.28 * p) : 0.0),
-                radius: isActive ? (7 * p) : 0
+                color: Color.white.opacity(0.26 * p),
+                radius: 7 * p
             )
             .offset(y: lift)
             .animation(.linear(duration: 0.05), value: p)
-            .animation(.easeOut(duration: 0.36), value: isActive)
     }
 }
 

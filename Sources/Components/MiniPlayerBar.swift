@@ -2,19 +2,28 @@ import SwiftUI
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: AudioPlayerManager
+    @Environment(\.colorScheme) private var colorScheme
     @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         if let track = player.currentTrack {
             HStack(spacing: 12) {
-                ArtworkImageView(candidates: track.highResArtworkCandidates, size: 40, cornerRadius: 7)
-                    .shadow(color: Color.black.opacity(0.14), radius: 4, y: 2)
+                ArtworkImageView(candidates: track.highResArtworkCandidates, size: 40, cornerRadius: 8)
+                    .shadow(color: Color.black.opacity(0.16), radius: 4, y: 2)
 
-                Text(track.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    if !track.artist.isEmpty {
+                        Text(track.artist)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 Button {
                     player.togglePlayPause()
@@ -28,7 +37,7 @@ struct MiniPlayerBar: View {
                                 .font(.title3)
                         }
                     }
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Color.primary)
                     .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
@@ -38,22 +47,43 @@ struct MiniPlayerBar: View {
                 } label: {
                     Image(systemName: "forward.fill")
                         .font(.body)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .frame(width: 34, height: 36)
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(
+                            colorScheme == .dark
+                                ? Color.white.opacity(0.06)
+                                : Color.white.opacity(0.45)
+                        )
+                }
             )
-            .shadow(color: Color.black.opacity(0.13), radius: 14, y: 4)
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.24 : 0.85),
+                                Color.primary.opacity(0.08)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.75
+                    )
+            )
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 16, y: 6)
             .padding(.horizontal, 12)
             .offset(y: min(0, dragOffset * 0.35))
-            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .onTapGesture {
                 Haptics.light()
                 player.isShowingNowPlaying = true
