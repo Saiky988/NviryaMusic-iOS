@@ -1,0 +1,45 @@
+import Foundation
+import UIKit
+
+final class ImageCache {
+    static let shared = ImageCache()
+
+    private let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 80
+        c.totalCostLimit = 40 * 1024 * 1024 // 40 MB cap
+        return c
+    }()
+
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 15 * 1024 * 1024, diskCapacity: 60 * 1024 * 1024)
+        config.timeoutIntervalForRequest = 15
+        return URLSession(configuration: config)
+    }()
+
+    func cachedImage(for url: URL) -> UIImage? {
+        cache.object(forKey: url.absoluteString as NSString)
+    }
+
+    func loadImage(from url: URL) async -> UIImage? {
+        let key = url.absoluteString as NSString
+        if let existing = cache.object(forKey: key) {
+            return existing
+        }
+        guard let (data, response) = try? await session.data(from: url),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let image = UIImage(data: data) else {
+            return nil
+        }
+        let cost = data.count
+        cache.setObject(image, forKey: key, cost: cost)
+        return image
+    }
+
+    func clear() {
+        cache.removeAllObjects()
+        session.configuration.urlCache?.removeAllCachedResponses()
+    }
+}
