@@ -65,10 +65,12 @@ struct DiscoverView: View {
                     }
                 }
                 .padding(.top, 8)
-                .padding(.bottom, player.currentTrack != nil ? 124 : 32)
+                .padding(.bottom, 24)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Discover")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }
@@ -95,23 +97,20 @@ struct DiscoverView: View {
                             title: nav.title
                         ))
                     } label: {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             Image(systemName: nav.iconName)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Brand.accent)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.primary.opacity(0.82))
                             Text(nav.title)
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .background(
-                            Color(uiColor: .secondarySystemGroupedBackground),
-                            in: Capsule(style: .continuous)
-                        )
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 9)
+                        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
                         .overlay(
                             Capsule(style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
                         )
                     }
                     .buttonStyle(.plain)

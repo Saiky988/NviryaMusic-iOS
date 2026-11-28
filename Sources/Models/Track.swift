@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 enum Brand {
     static let accent = Color(red: 0.98, green: 0.18, blue: 0.28)
@@ -210,6 +211,63 @@ struct MoodCategory: Identifiable, Hashable, Sendable {
         let g = Double((argb >> 8) & 0xFF) / 255.0
         let b = Double(argb & 0xFF) / 255.0
         return Color(red: r, green: g, blue: b)
+    }
+
+    /// Derives a lush, high-contrast Apple Music editorial gradient from the InnerTube category color
+    /// so pastel hues never wash out bold white typography.
+    var richGradientColors: [Color] {
+        let baseUI: UIColor
+        if let argb = accentColorValue {
+            let r = CGFloat((argb >> 16) & 0xFF) / 255.0
+            let g = CGFloat((argb >> 8) & 0xFF) / 255.0
+            let b = CGFloat(argb & 0xFF) / 255.0
+            baseUI = UIColor(red: r, green: g, blue: b, alpha: 1.0)
+        } else {
+            let hash = abs(title.hashValue)
+            let hue = CGFloat(hash % 360) / 360.0
+            baseUI = UIColor(hue: hue, saturation: 0.72, brightness: 0.62, alpha: 1.0)
+        }
+
+        var h: CGFloat = 0
+        var s: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        baseUI.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+
+        let topSat = min(max(s, 0.56), 0.84)
+        let topBri = min(max(b, 0.46), 0.68)
+        let bottomHue = (h + 0.04).truncatingRemainder(dividingBy: 1.0)
+        let bottomSat = min(topSat + 0.10, 0.92)
+        let bottomBri = max(topBri - 0.16, 0.28)
+
+        return [
+            Color(hue: Double(h), saturation: Double(topSat), brightness: Double(topBri)),
+            Color(hue: Double(bottomHue), saturation: Double(bottomSat), brightness: Double(bottomBri))
+        ]
+    }
+
+    /// Maps genre/mood keywords to an Apple Music-style monochrome SF Symbol watermark.
+    var watermarkSymbol: String {
+        let lower = title.lowercased()
+        if lower.contains("chill") || lower.contains("relax") || lower.contains("ambient") { return "wind" }
+        if lower.contains("workout") || lower.contains("fitness") || lower.contains("gym") { return "figure.run" }
+        if lower.contains("focus") || lower.contains("study") { return "brain.head.profile" }
+        if lower.contains("romance") || lower.contains("love") || lower.contains("r&b") || lower.contains("soul") { return "heart.fill" }
+        if lower.contains("party") || lower.contains("dance") || lower.contains("club") { return "sparkles" }
+        if lower.contains("commute") || lower.contains("drive") || lower.contains("travel") { return "car.fill" }
+        if lower.contains("feel good") || lower.contains("happy") || lower.contains("summer") { return "sun.max.fill" }
+        if lower.contains("energize") || lower.contains("energy") || lower.contains("electronic") || lower.contains("edm") { return "bolt.fill" }
+        if lower.contains("sleep") || lower.contains("night") || lower.contains("lullaby") { return "moon.stars.fill" }
+        if lower.contains("sad") || lower.contains("heartbreak") || lower.contains("melanchol") { return "cloud.rain.fill" }
+        if lower.contains("hip-hop") || lower.contains("hip hop") || lower.contains("rap") { return "mic.fill" }
+        if lower.contains("rock") || lower.contains("metal") || lower.contains("punk") { return "guitars.fill" }
+        if lower.contains("classical") || lower.contains("piano") || lower.contains("soundtrack") { return "pianokeys" }
+        if lower.contains("jazz") || lower.contains("blues") { return "music.quarternote.3" }
+        if lower.contains("indie") || lower.contains("alternative") || lower.contains("lo-fi") { return "headphones" }
+        if lower.contains("country") || lower.contains("folk") || lower.contains("acoustic") { return "leaf.fill" }
+        if lower.contains("v-pop") || lower.contains("k-pop") || lower.contains("j-pop") || lower.contains("c-pop") || lower.contains("pop") { return "star.fill" }
+        if lower.contains("african") || lower.contains("arabic") || lower.contains("latin") || lower.contains("bollywood") || lower.contains("indian") || lower.contains("mandopop") || lower.contains("cantopop") { return "globe.americas.fill" }
+        return "music.note"
     }
 }
 

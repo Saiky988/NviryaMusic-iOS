@@ -51,6 +51,7 @@ struct SearchView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(isSearchFocused || !query.isEmpty ? .inline : .large)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }
@@ -293,27 +294,7 @@ struct SearchView: View {
                                     ))
                                 }
                             } label: {
-                                ZStack(alignment: .bottomLeading) {
-                                    LinearGradient(
-                                        colors: [cat.accentColor.opacity(0.85), cat.accentColor],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-
-                                    Circle()
-                                        .fill(Color.white.opacity(0.14))
-                                        .frame(width: 72, height: 72)
-                                        .offset(x: 112, y: -32)
-
-                                    Text(cat.title)
-                                        .font(.headline.weight(.bold))
-                                        .foregroundStyle(Color.white)
-                                        .lineLimit(2)
-                                        .padding(14)
-                                }
-                                .frame(height: 92)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .shadow(color: cat.accentColor.opacity(0.22), radius: 6, y: 3)
+                                AppleMusicCategoryCard(category: cat)
                             }
                             .buttonStyle(.plain)
                         }
@@ -322,7 +303,7 @@ struct SearchView: View {
                 }
             }
             .padding(.top, 16)
-            .padding(.bottom, player.currentTrack != nil ? 124 : 32)
+            .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -477,7 +458,7 @@ struct SearchView: View {
 
             if player.currentTrack != nil {
                 Color.clear
-                    .frame(height: 108)
+                    .frame(height: 16)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
@@ -559,7 +540,7 @@ struct SearchView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 108)
+                            .frame(height: 16)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
