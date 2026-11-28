@@ -393,16 +393,18 @@ final class AudioPlayerManager: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
 
-                // Upgrade artwork candidates using /youtubei/v1/player videoDetails.thumbnail if available
+                // Prioritize verified HD thumbnail from /youtubei/v1/player videoDetails.thumbnail (e.g. hq720.jpg 1280x720)
                 if let playerThumb = stream.artworkURL, let playerURL = URL(string: playerThumb) {
-                    var upgraded = track.highResArtworkCandidates
-                    if !upgraded.contains(playerURL) {
-                        // Prefer 1080p googleusercontent first, otherwise insert player's highest-res (e.g. hq720) right after maxresdefault
-                        let insertIdx = min(1, upgraded.count)
-                        upgraded.insert(playerURL, at: insertIdx)
-                        self.currentArtworkCandidates = upgraded
-                        self.loadNowPlayingArtwork(for: track, candidates: upgraded)
+                    var upgraded: [URL] = []
+                    if let maxres = URL(string: "https://i.ytimg.com/vi/\(track.id)/maxresdefault.jpg") {
+                        upgraded.append(maxres)
                     }
+                    upgraded.append(playerURL)
+                    for url in track.highResArtworkCandidates where !upgraded.contains(url) {
+                        upgraded.append(url)
+                    }
+                    self.currentArtworkCandidates = upgraded
+                    self.loadNowPlayingArtwork(for: track, candidates: upgraded)
                 }
 
                 if let streamDuration = stream.durationSeconds, streamDuration > 0 {
@@ -583,7 +585,7 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func observePlayer() {
-        let interval = CMTime(seconds: 0.16, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] cmTime in
             Task { @MainActor [weak self] in
                 guard let self, !self.isScrubbing else { return }

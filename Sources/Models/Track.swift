@@ -43,7 +43,7 @@ struct Track: Identifiable, Codable, Hashable {
     let durationSeconds: Int?
     let thumbnailURL: String?
 
-    /// Ordered high-resolution artwork candidates with smart fallback (1080p / maxresdefault -> hq720 -> hqdefault -> original).
+    /// Ordered high-resolution artwork candidates (1080p / maxresdefault -> hq720 -> sddefault -> hqdefault -> original).
     var highResArtworkCandidates: [URL] {
         var urls: [URL] = []
 
@@ -55,8 +55,6 @@ struct Track: Identifiable, Codable, Hashable {
         }
 
         if let raw = thumbnailURL, !raw.isEmpty {
-            let cleanRaw = raw.components(separatedBy: "?").first ?? raw
-
             if raw.contains("lh3.googleusercontent.com") || raw.contains("yt3.ggpht.com") {
                 if raw.range(of: #"=w\d+-h\d+[^&]*"#, options: .regularExpression) != nil {
                     let hd = raw.replacingOccurrences(
@@ -75,20 +73,18 @@ struct Track: Identifiable, Codable, Hashable {
                 } else {
                     appendUnique(raw + "=w1080-h1080-l95-rj")
                 }
-            } else if cleanRaw.contains("i.ytimg.com/vi/") || cleanRaw.contains("img.youtube.com/vi/") {
-                appendUnique("https://i.ytimg.com/vi/\(id)/maxresdefault.jpg")
-                appendUnique("https://i.ytimg.com/vi/\(id)/hq720.jpg")
-                appendUnique("https://i.ytimg.com/vi/\(id)/sddefault.jpg")
-                appendUnique("https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
             }
+        }
 
-            appendUnique(raw)
-        } else if !id.isEmpty {
+        // Always include crisp YouTube HD video thumbnails (maxresdefault 1280x720 -> hq720 1280x720)
+        if !id.isEmpty {
             appendUnique("https://i.ytimg.com/vi/\(id)/maxresdefault.jpg")
             appendUnique("https://i.ytimg.com/vi/\(id)/hq720.jpg")
+            appendUnique("https://i.ytimg.com/vi/\(id)/sddefault.jpg")
             appendUnique("https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
         }
 
+        appendUnique(thumbnailURL)
         return urls
     }
 
@@ -157,6 +153,30 @@ struct LyricLine: Identifiable, Hashable, Sendable {
         self.time = time
         self.text = text
         self.words = words
+    }
+
+    /// Splits a long lyric line into visual rows (~22 chars) so each wrapped visual line
+    /// can cascade independently with staggered spring physics.
+    func visualRows(maxCharsPerRow: Int = 22) -> [String] {
+        let tokens = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard !tokens.isEmpty else { return [text] }
+        var rows: [String] = []
+        var current = ""
+
+        for token in tokens {
+            if current.isEmpty {
+                current = token
+            } else if current.count + 1 + token.count <= maxCharsPerRow {
+                current += " " + token
+            } else {
+                rows.append(current)
+                current = token
+            }
+        }
+        if !current.isEmpty {
+            rows.append(current)
+        }
+        return rows
     }
 }
 

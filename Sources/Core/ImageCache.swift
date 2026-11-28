@@ -8,7 +8,7 @@ final class ImageCache {
     private let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
         c.countLimit = 80
-        c.totalCostLimit = 48 * 1024 * 1024
+        c.totalCostLimit = 64 * 1024 * 1024
         return c
     }()
 
@@ -22,8 +22,8 @@ final class ImageCache {
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private let urlCache = URLCache(
-        memoryCapacity: 15 * 1024 * 1024,
-        diskCapacity: 60 * 1024 * 1024
+        memoryCapacity: 20 * 1024 * 1024,
+        diskCapacity: 80 * 1024 * 1024
     )
 
     private lazy var session: URLSession = {
@@ -37,40 +37,41 @@ final class ImageCache {
         cache.object(forKey: url.absoluteString as NSString)
     }
 
+    /// Only returns an immediate cache hit if the highest-priority HD URL is already cached
+    /// so a stale low-res thumbnail never preempts an HD 720p/1080p upgrade.
     func cachedImage(for candidates: [URL]) -> UIImage? {
-        for url in candidates {
-            if let img = cache.object(forKey: url.absoluteString as NSString) {
-                return img
-            }
-        }
-        return nil
+        guard let primary = candidates.first else { return nil }
+        return cache.object(forKey: primary.absoluteString as NSString)
     }
 
     func cachedBackdrop(for candidates: [URL]) -> UIImage? {
-        for url in candidates {
-            if let img = backdropCache.object(forKey: url.absoluteString as NSString) {
-                return img
-            }
-        }
-        return nil
+        guard let primary = candidates.first else { return nil }
+        return backdropCache.object(forKey: primary.absoluteString as NSString)
     }
 
     func loadImage(from url: URL) async -> UIImage? {
         await loadImage(from: [url])
     }
 
-    /// Loads the highest-resolution valid artwork from an ordered fallback list,
-    /// automatically skipping HTTP 404s and YouTube's tiny 120x90 missing-thumbnail placeholder.
+    /// Walks candidates strictly in priority order (highest resolution first),
+    /// skipping HTTP 404s and low-res placeholders (< 400px) whenever higher-res fallbacks remain.
     func loadImage(from candidates: [URL]) async -> UIImage? {
-        if let cached = cachedImage(for: candidates) {
-            return cached
+        guard let primary = candidates.first else { return nil }
+        if let existingPrimary = cache.object(forKey: primary.absoluteString as NSString) {
+            return existingPrimary
         }
 
         for (index, url) in candidates.enumerated() {
             let key = url.absoluteString as NSString
+            let isLast = index == candidates.count - 1
+
             if let existing = cache.object(forKey: key) {
-                return existing
+                if isLast || existing.size.width >= 400 {
+                    return existing
+                }
+                continue
             }
+
             guard let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
@@ -78,16 +79,13 @@ final class ImageCache {
                 continue
             }
 
-            // Skip YouTube's 120x90 gray placeholder returned for missing maxresdefault.jpg when fallbacks exist
-            let isLast = index == candidates.count - 1
-            if !isLast && image.size.width <= 120 && image.size.height <= 90 {
+            // Skip YouTube's 120x90 gray placeholder or blurry tiny thumbnails when HD fallbacks remain
+            if !isLast && image.size.width < 400 {
                 continue
             }
 
             cache.setObject(image, forKey: key, cost: data.count)
-            if let primaryKey = candidates.first?.absoluteString as NSString? {
-                cache.setObject(image, forKey: primaryKey, cost: data.count)
-            }
+            cache.setObject(image, forKey: primary.absoluteString as NSString, cost: data.count)
             return image
         }
 

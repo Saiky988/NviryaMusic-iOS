@@ -47,22 +47,22 @@ struct MainTabView: View {
             )
             .overlay(
                 Color.black
-                    .opacity(player.isShowingNowPlaying ? Double(0.38 * (1 - nowPlayingDragProgress)) : 0)
+                    .opacity(player.isShowingNowPlaying ? Double(0.35 * (1 - nowPlayingDragProgress)) : 0)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             )
-            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.isShowingNowPlaying)
 
             if player.isShowingNowPlaying {
                 NowPlayingSheet(
                     dragProgress: $nowPlayingDragProgress,
                     onDismiss: {
-                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
                             player.isShowingNowPlaying = false
                             nowPlayingDragProgress = 0
                         }
                     }
                 )
+                .ignoresSafeArea()
                 .transition(.move(edge: .bottom))
                 .zIndex(10)
             }
