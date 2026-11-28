@@ -165,7 +165,7 @@ actor LyricsService {
 
         guard let url = components?.url else { return nil }
         var request = URLRequest(url: url)
-        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/nvirya)", forHTTPHeaderField: "User-Agent")
+        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/Saiky988/NviryaMusic-iOS)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         guard let (data, response) = try? await session.data(for: request),
@@ -209,7 +209,7 @@ actor LyricsService {
 
         guard let url = components?.url else { return [] }
         var request = URLRequest(url: url)
-        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/nvirya)", forHTTPHeaderField: "User-Agent")
+        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/Saiky988/NviryaMusic-iOS)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         guard let (data, response) = try? await session.data(for: request),

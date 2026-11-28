@@ -102,7 +102,7 @@ enum AudioBeatAnalyzer {
                 }
             )
 
-            var tapRef: Unmanaged<MTAudioProcessingTap>?
+            var tapRef: MTAudioProcessingTap?
             let createStatus = MTAudioProcessingTapCreate(
                 kCFAllocatorDefault,
                 &callbacks,
@@ -110,7 +110,7 @@ enum AudioBeatAnalyzer {
                 &tapRef
             )
 
-            guard createStatus == noErr, let tap = tapRef?.takeRetainedValue() else {
+            guard createStatus == noErr, let tap = tapRef else {
                 Unmanaged<AudioTapContext>.fromOpaque(opaqueContext).release()
                 return
             }
