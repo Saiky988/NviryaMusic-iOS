@@ -22,6 +22,7 @@ struct NowPlayingSheet: View {
     @AppStorage("nvirya_artwork_style") private var artworkStyleRaw: String = ArtworkDisplayStyle.fullBleed.rawValue
     @AppStorage("nvirya_lyrics_highlight") private var lyricsHighlightRaw: String = LyricsHighlightMode.auto.rawValue
     @AppStorage("nvirya_beat_pulse") private var beatPulseEnabled: Bool = true
+    @AppStorage("nvirya_lyrics_focus_scale") private var lyricsFocusScaleEnabled: Bool = true
 
     @State private var panelMode: PanelMode = .artwork
     @State private var ambientImage: UIImage?
@@ -124,6 +125,7 @@ struct NowPlayingSheet: View {
                                 isPlaying: player.isPlaying,
                                 controlsVisible: lyricsControlsVisible,
                                 highlightMode: lyricsHighlightMode,
+                                focusScaleEnabled: lyricsFocusScaleEnabled,
                                 availableWidth: max(220, screenGeo.size.width - 52),
                                 onSeek: { time in
                                     player.seek(to: max(0, time - player.lyricState.lyricsOffset))
@@ -574,6 +576,18 @@ struct NowPlayingSheet: View {
                         Label(
                             beatPulseEnabled ? "Beat-Reactive Glow: On" : "Beat-Reactive Glow: Off",
                             systemImage: "waveform.path"
+                        )
+                    }
+
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.80)) {
+                            lyricsFocusScaleEnabled.toggle()
+                        }
+                    } label: {
+                        Label(
+                            lyricsFocusScaleEnabled ? "Lyrics Depth Focus: On" : "Lyrics Depth Focus: Off",
+                            systemImage: "textformat.size"
                         )
                     }
 
@@ -1151,6 +1165,7 @@ private struct SyncedLyricsPanel: View {
     let isPlaying: Bool
     let controlsVisible: Bool
     let highlightMode: LyricsHighlightMode
+    let focusScaleEnabled: Bool
     let availableWidth: CGFloat
     let onSeek: (TimeInterval) -> Void
     let onUserInteraction: () -> Void
@@ -1212,6 +1227,7 @@ private struct SyncedLyricsPanel: View {
                                         isActive: isActive,
                                         distance: distance,
                                         useWordSweep: useWordSweep,
+                                        focusScaleEnabled: focusScaleEnabled,
                                         reduceMotion: reduceMotion
                                     )
                                 }
@@ -1313,16 +1329,23 @@ private struct CascadingLyricBlock: View {
     let isActive: Bool
     let distance: Int
     let useWordSweep: Bool
+    let focusScaleEnabled: Bool
     let reduceMotion: Bool
+
+    /// Smoothly decays from 1.0 -> 0.0 over 0.58s right when this line stops being active,
+    /// so Word-by-Word glides seamlessly from bright lifted white back to dim resting gray
+    /// instead of snapping abruptly on view swap, while keeping ZERO 20fps cost on inactive lines.
+    @State private var exitFade: Double = 0.0
 
     var body: some View {
         let baseOpacity: Double = {
             if !isSynced { return 0.88 }
             if isActive { return 1.0 }
             switch distance {
-            case 1: return 0.40
-            case 2: return 0.26
-            default: return 0.16
+            case 1: return 0.42
+            case 2: return 0.28
+            case 3: return 0.20
+            default: return 0.14
             }
         }()
         let targetBlur: CGFloat = {
@@ -1331,6 +1354,19 @@ private struct CascadingLyricBlock: View {
             case 1: return 0.85
             case 2: return 1.65
             default: return 2.35
+            }
+        }()
+        let targetScale: CGFloat = {
+            if !isSynced { return 1.0 }
+            if !focusScaleEnabled {
+                return isActive ? 1.012 : 0.99
+            }
+            if isActive { return 1.02 }
+            switch distance {
+            case 1: return 0.92
+            case 2: return 0.86
+            case 3: return 0.81
+            default: return 0.77
             }
         }()
         let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.055, 0.30)
@@ -1351,18 +1387,24 @@ private struct CascadingLyricBlock: View {
                             reduceMotion: reduceMotion
                         )
                     } else {
+                        let renderedOpacity = isActive
+                            ? 1.0
+                            : (baseOpacity + (1.0 - baseOpacity) * exitFade)
+                        let exitLift: CGFloat = (reduceMotion || isActive) ? 0 : CGFloat(-0.7 * exitFade)
+
                         Text(rowWords.joined(separator: " "))
                             .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(baseOpacity))
+                            .foregroundStyle(Color.white.opacity(renderedOpacity))
                             .shadow(
-                                color: isActive ? Color.white.opacity(0.28) : Color.clear,
-                                radius: isActive ? 9 : 0
+                                color: Color.white.opacity(isActive ? 0.28 : (0.26 * exitFade)),
+                                radius: isActive ? 9 : CGFloat(7.0 * exitFade)
                             )
-                            .animation(.easeOut(duration: 0.48), value: isActive)
+                            .offset(y: exitLift)
+                            .animation(.easeOut(duration: 0.50), value: isActive)
                     }
                 }
-                .blur(radius: targetBlur)
-                .scaleEffect(isActive ? 1.012 : 0.99, anchor: .leading)
+                .blur(radius: targetBlur * CGFloat(1.0 - exitFade * 0.85))
+                .scaleEffect(targetScale, anchor: .leading)
                 .offset(y: isActive ? -0.8 : 0.8)
                 .animation(
                     .spring(response: 0.78, dampingFraction: 0.72).delay(rowDelay),
@@ -1371,6 +1413,16 @@ private struct CascadingLyricBlock: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: isActive) { nowActive in
+            if !nowActive && isSynced {
+                exitFade = 1.0
+                withAnimation(.easeOut(duration: 0.58)) {
+                    exitFade = 0.0
+                }
+            } else if nowActive {
+                exitFade = 0.0
+            }
+        }
     }
 }
 
