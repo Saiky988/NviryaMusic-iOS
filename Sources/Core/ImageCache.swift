@@ -43,9 +43,9 @@ final class ImageCache {
         }
         let cost = data.count
         cache.setObject(image, forKey: key, cost: cost)
-        lock.lock()
-        trackedMemoryBytes = min(trackedMemoryBytes + cost, 40 * 1024 * 1024)
-        lock.unlock()
+        lock.withLock {
+            trackedMemoryBytes = min(trackedMemoryBytes + cost, 40 * 1024 * 1024)
+        }
         return image
     }
 

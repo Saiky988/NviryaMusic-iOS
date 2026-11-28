@@ -31,7 +31,7 @@ final class AudioPlayerManager: ObservableObject {
 
     private let library: LibraryStore
     private let settings: AppSettings
-    nonisolated(unsafe) private let player = AVQueuePlayer()
+    private let player = AVQueuePlayer()
     nonisolated(unsafe) private var timeObserverToken: Any?
     nonisolated(unsafe) private var notificationObservers: [NSObjectProtocol] = []
 
@@ -720,7 +720,7 @@ final class AudioPlayerManager: ObservableObject {
     private func updateNowPlayingPlaybackState() {
         guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
-        info[MPNowPlayingInfoPropertyPlaybackDuration] = duration
+        info[MPMediaItemPropertyPlaybackDuration] = duration
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? Double(playbackRate) : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
