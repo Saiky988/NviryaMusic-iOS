@@ -12,7 +12,7 @@ actor LyricsService {
     private let cache = NSCache<NSString, CachedLyricsBox>()
     private var musixmatchToken: String?
 
-    private static let musixmatchTokenKey = "mochy_musixmatch_user_token"
+    private static let musixmatchTokenKey = "nvirya_musixmatch_user_token"
     private static let musixmatchBase = "https://apic.musixmatch.com/ws/1.1/"
     private static let musixmatchAppId = "android-player-v1.0"
 
@@ -158,7 +158,7 @@ actor LyricsService {
 
         guard let url = components?.url else { return [] }
         var request = URLRequest(url: url)
-        request.setValue("MochyMusic-iOS/1.0 (+https://github.com/nvirya)", forHTTPHeaderField: "User-Agent")
+        request.setValue("NviryaMusic-iOS/1.0 (+https://github.com/nvirya)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         guard let (data, response) = try? await session.data(for: request),

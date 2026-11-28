@@ -1,5 +1,6 @@
 import UIKit
 
+@MainActor
 enum Haptics {
     static var isEnabled: Bool = true
 

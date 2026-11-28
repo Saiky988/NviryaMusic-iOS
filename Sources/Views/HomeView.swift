@@ -146,7 +146,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(isCurrent ? settings.accentTint.color : .primary)
+                        .foregroundStyle(isCurrent ? settings.accentTint.color : Color.primary)
                         .lineLimit(1)
 
                     Text(track.artist)

@@ -42,7 +42,7 @@ struct NowPlayingSheet: View {
             if let errorMessage = player.errorMessage {
                 Text(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
@@ -147,7 +147,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .foregroundStyle(Color.white.opacity(0.88))
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.12), in: Circle())
             }
@@ -159,11 +159,11 @@ struct NowPlayingSheet: View {
                 VStack(spacing: 2) {
                     Text(track.title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.white)
                         .lineLimit(1)
                     Text(track.artist)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Color.white.opacity(0.7))
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity)
@@ -195,7 +195,7 @@ struct NowPlayingSheet: View {
             Text(text)
                 .font(.caption.monospacedDigit().weight(.medium))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.white)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Color.white.opacity(0.16), in: Capsule())
@@ -262,13 +262,13 @@ struct NowPlayingSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(track.title)
                             .font(.title2.bold())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color.white)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text(track.artist)
                             .font(.body)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(Color.white.opacity(0.75))
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -290,7 +290,7 @@ struct NowPlayingSheet: View {
                         .tint(.white)
                     Text("Fetching synced lyrics...")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(Color.white.opacity(0.75))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
@@ -310,7 +310,7 @@ struct NowPlayingSheet: View {
                                             size: isActive ? settings.lyricsFontSize.activeSize : settings.lyricsFontSize.inactiveSize,
                                             weight: isActive ? .bold : .semibold
                                         ))
-                                        .foregroundStyle(isActive ? .white : .white.opacity(lyrics.isSynced ? 0.45 : 0.85))
+                                        .foregroundStyle(isActive ? Color.white : Color.white.opacity(lyrics.isSynced ? 0.45 : 0.85))
                                         .multilineTextAlignment(.leading)
                                         .fixedSize(horizontal: false, vertical: true)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -335,7 +335,7 @@ struct NowPlayingSheet: View {
                                 }
                             }
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(Color.white.opacity(0.5))
                             .padding(.top, 10)
                         }
                         .padding(.horizontal, 20)
@@ -354,13 +354,13 @@ struct NowPlayingSheet: View {
                 VStack(spacing: 12) {
                     Image(systemName: "quote.bubble")
                         .font(.system(size: 36))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(Color.white.opacity(0.55))
                     Text("No Lyrics Available")
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.white)
                     Text("Checked enabled providers in Settings.")
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(Color.white.opacity(0.65))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
@@ -378,10 +378,10 @@ struct NowPlayingSheet: View {
             HStack {
                 Text("Up Next")
                     .font(.headline)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.white)
                 Text("(\(player.queue.count))")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.white.opacity(0.6))
 
                 Spacer()
 
@@ -393,7 +393,7 @@ struct NowPlayingSheet: View {
                     } label: {
                         Text("Clear")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(Color.white.opacity(0.85))
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Color.white.opacity(0.14), in: Capsule())
@@ -415,11 +415,11 @@ struct NowPlayingSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(track.title)
                                     .font(.subheadline.weight(isCurrent ? .bold : .regular))
-                                    .foregroundStyle(isCurrent ? settings.accentTint.color : .white)
+                                    .foregroundStyle(isCurrent ? settings.accentTint.color : Color.white)
                                     .lineLimit(1)
                                 Text(track.artist)
                                     .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.68))
+                                    .foregroundStyle(Color.white.opacity(0.68))
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -491,7 +491,7 @@ struct NowPlayingSheet: View {
                 Spacer()
                 Text(settings.audioQuality.shortLabel)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.white.opacity(0.55))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Color.white.opacity(0.10), in: Capsule())
@@ -499,7 +499,7 @@ struct NowPlayingSheet: View {
                 Text("-\(Track.formatTime(max(0, maxDuration - displayedTime)))")
             }
             .font(.caption2.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.68))
+            .foregroundStyle(Color.white.opacity(0.68))
         }
     }
 
@@ -510,7 +510,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "shuffle")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(player.shuffleEnabled ? settings.accentTint.color : .white.opacity(0.65))
+                    .foregroundStyle(player.shuffleEnabled ? settings.accentTint.color : Color.white.opacity(0.65))
                     .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
@@ -520,7 +520,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.title)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.white)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -530,7 +530,7 @@ struct NowPlayingSheet: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(.white)
+                        .fill(Color.white)
                         .frame(width: 66, height: 66)
                         .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
                     if player.isBuffering {
@@ -539,7 +539,7 @@ struct NowPlayingSheet: View {
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.title.weight(.bold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Color.black)
                             .offset(x: player.isPlaying ? 0 : 2)
                     }
                 }
@@ -551,7 +551,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.title)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.white)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -561,7 +561,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: player.repeatMode.iconName)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(player.repeatMode != .off ? settings.accentTint.color : .white.opacity(0.65))
+                    .foregroundStyle(player.repeatMode != .off ? settings.accentTint.color : Color.white.opacity(0.65))
                     .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
@@ -580,7 +580,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: panelMode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
                     .font(.title3)
-                    .foregroundStyle(panelMode == .lyrics ? .white : .white.opacity(0.65))
+                    .foregroundStyle(panelMode == .lyrics ? Color.white : Color.white.opacity(0.65))
                     .frame(width: 44, height: 36)
                     .background(
                         panelMode == .lyrics ? Color.white.opacity(0.2) : Color.clear,
@@ -595,7 +595,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Text(String(format: "%.2gx", player.playbackRate))
                     .font(.caption.monospacedDigit().weight(.bold))
-                    .foregroundStyle(player.playbackRate != 1.0 ? settings.accentTint.color : .white.opacity(0.75))
+                    .foregroundStyle(player.playbackRate != 1.0 ? settings.accentTint.color : Color.white.opacity(0.75))
                     .frame(minWidth: 44, minHeight: 36)
                     .padding(.horizontal, 6)
                     .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -619,7 +619,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: player.sleepTimerOption == .off ? "timer" : "moon.zzz.fill")
                     .font(.title3)
-                    .foregroundStyle(player.sleepTimerOption == .off ? .white.opacity(0.65) : settings.accentTint.color)
+                    .foregroundStyle(player.sleepTimerOption == .off ? Color.white.opacity(0.65) : settings.accentTint.color)
                     .frame(width: 44, height: 36)
                     .background(
                         player.sleepTimerOption != .off ? Color.white.opacity(0.16) : Color.clear,
@@ -636,7 +636,7 @@ struct NowPlayingSheet: View {
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.title3)
-                    .foregroundStyle(panelMode == .queue ? .white : .white.opacity(0.65))
+                    .foregroundStyle(panelMode == .queue ? Color.white : Color.white.opacity(0.65))
                     .frame(width: 44, height: 36)
                     .background(
                         panelMode == .queue ? Color.white.opacity(0.2) : Color.clear,

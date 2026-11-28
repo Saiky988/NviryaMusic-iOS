@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MochyMusicApp: App {
+struct NviryaMusicApp: App {
     @StateObject private var settings: AppSettings
     @StateObject private var library: LibraryStore
     @StateObject private var player: AudioPlayerManager

@@ -102,7 +102,7 @@ struct SettingsView: View {
                                             .frame(width: 30, height: 30)
                                         if settings.accentTint == tint {
                                             Circle()
-                                                .strokeBorder(.white, lineWidth: 2.5)
+                                                .strokeBorder(Color.white, lineWidth: 2.5)
                                                 .frame(width: 24, height: 24)
                                         }
                                     }
@@ -277,7 +277,7 @@ struct SettingsView: View {
                 isPresented: $showExporter,
                 document: exportDocument,
                 contentType: .json,
-                defaultFilename: "MochyMusic-Backup"
+                defaultFilename: "NviryaMusic-Backup"
             ) { result in
                 switch result {
                 case .success:

@@ -43,7 +43,7 @@ final class LibraryStore: ObservableObject {
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let dir = appSupport.appendingPathComponent("MochyMusic", isDirectory: true)
+        let dir = appSupport.appendingPathComponent("NviryaMusic", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         self.fileURL = dir.appendingPathComponent("library.json")
         load()

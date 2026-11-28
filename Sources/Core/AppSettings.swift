@@ -48,16 +48,16 @@ final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
 
     private enum Keys {
-        static let theme = "mochy_app_theme"
-        static let accentTint = "mochy_accent_tint"
-        static let audioQuality = "mochy_audio_quality"
-        static let dynamicArtworkGlow = "mochy_dynamic_glow"
-        static let glassBlurIntensity = "mochy_glass_blur"
-        static let lyricsBlurInactive = "mochy_lyrics_blur"
-        static let hapticsEnabled = "mochy_haptics_enabled"
-        static let lyricsFontSize = "mochy_lyrics_font_size"
-        static let lyricsProviderOrder = "mochy_lyrics_provider_order"
-        static let disabledLyricsProviders = "mochy_lyrics_providers_disabled"
+        static let theme = "nvirya_app_theme"
+        static let accentTint = "nvirya_accent_tint"
+        static let audioQuality = "nvirya_audio_quality"
+        static let dynamicArtworkGlow = "nvirya_dynamic_glow"
+        static let glassBlurIntensity = "nvirya_glass_blur"
+        static let lyricsBlurInactive = "nvirya_lyrics_blur"
+        static let hapticsEnabled = "nvirya_haptics_enabled"
+        static let lyricsFontSize = "nvirya_lyrics_font_size"
+        static let lyricsProviderOrder = "nvirya_lyrics_provider_order"
+        static let disabledLyricsProviders = "nvirya_lyrics_providers_disabled"
     }
 
     init() {

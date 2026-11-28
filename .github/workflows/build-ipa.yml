@@ -28,8 +28,8 @@ jobs:
       - name: Build unsigned Release app
         run: |
           xcodebuild \
-            -project MochyMusic.xcodeproj \
-            -scheme MochyMusic \
+            -project NviryaMusic.xcodeproj \
+            -scheme NviryaMusic \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
@@ -41,21 +41,21 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH="build/Build/Products/Release-iphoneos/MochyMusic.app"
+          APP_PATH="build/Build/Products/Release-iphoneos/NviryaMusic.app"
           if [ ! -d "$APP_PATH" ]; then
             echo "Build product not found at $APP_PATH"
             exit 1
           fi
-          rm -rf Payload MochyMusic-unsigned.ipa
+          rm -rf Payload NviryaMusic-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -qr -9 MochyMusic-unsigned.ipa Payload
+          zip -qr -9 NviryaMusic-unsigned.ipa Payload
           rm -rf Payload
-          ls -lh MochyMusic-unsigned.ipa
+          ls -lh NviryaMusic-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MochyMusic-unsigned-ipa
-          path: MochyMusic-unsigned.ipa
+          name: NviryaMusic-unsigned-ipa
+          path: NviryaMusic-unsigned.ipa
           if-no-files-found: error
