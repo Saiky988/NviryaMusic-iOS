@@ -24,12 +24,20 @@ struct SearchView: View {
         GridItem(.flexible(), spacing: 12)
     ]
 
+    /// True while typing or viewing search results — collapses the large "Search" title
+    /// exactly like Apple Music so the header never eats vertical space.
+    private var isSearchActive: Bool {
+        isSearchFocused || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
                 searchHeaderBar
 
-                if !query.isEmpty || isSearchFocused {
+                // Show Nvirya Music / Library scope picker ONLY while actively typing (before submit),
+                // matching Apple Music's clean search flow.
+                if isSearchActive && !hasSubmitted {
                     Picker("Scope", selection: $scope) {
                         ForEach(SearchScope.allCases) { item in
                             Text(item.label).tag(item)
@@ -40,17 +48,17 @@ struct SearchView: View {
                     .padding(.bottom, 10)
                 }
 
+                // Show compact filter pills ONLY on submitted catalog results (with scope hidden).
                 if scope == .catalog && hasSubmitted && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     filterPillsBar
                 }
-
-                Divider().opacity(0.4)
 
                 contentBody
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(isSearchFocused || !query.isEmpty ? .inline : .large)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar(isSearchActive ? .hidden : .visible, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }
@@ -85,7 +93,7 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Search Header Bar
+    // MARK: - Compact Apple Music Search Bar
 
     private var searchHeaderBar: some View {
         HStack(spacing: 10) {
@@ -109,6 +117,7 @@ struct SearchView: View {
                         results = []
                         suggestions = []
                         hasSubmitted = false
+                        isSearchFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.secondary)
@@ -120,13 +129,16 @@ struct SearchView: View {
             .padding(.vertical, 9)
             .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            if isSearchFocused || !query.isEmpty {
+            if isSearchActive {
                 Button("Cancel") {
-                    isSearchFocused = false
-                    query = ""
-                    results = []
-                    suggestions = []
-                    hasSubmitted = false
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        isSearchFocused = false
+                        query = ""
+                        results = []
+                        suggestions = []
+                        hasSubmitted = false
+                        activeFilter = .all
+                    }
                 }
                 .font(.body)
                 .foregroundStyle(Brand.accent)
@@ -134,16 +146,16 @@ struct SearchView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.top, isSearchActive ? 8 : 4)
         .padding(.bottom, 10)
-        .animation(.easeOut(duration: 0.2), value: isSearchFocused)
+        .animation(.easeOut(duration: 0.2), value: isSearchActive)
     }
 
-    // MARK: - Filter Pills (Top Results, Songs, Albums, Artists, Playlists)
+    // MARK: - Apple Music Minimal Filter Bar (Solid Red Active Pill, Clean Unselected Labels)
 
     private var filterPillsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(SearchFilter.allCases) { filter in
                     let isSelected = activeFilter == filter
                     Button {
@@ -157,7 +169,7 @@ struct SearchView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
                             .background(
-                                isSelected ? Brand.accent : Color(uiColor: .secondarySystemFill),
+                                isSelected ? Brand.accent : Color.clear,
                                 in: Capsule(style: .continuous)
                             )
                     }
@@ -165,7 +177,7 @@ struct SearchView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
         }
     }
 
@@ -217,7 +229,7 @@ struct SearchView: View {
         }
     }
 
-    // MARK: - Empty State (Recent Searches + Browse Categories Grid)
+    // MARK: - Empty State (Recent Searches + Clean Native Categories)
 
     private var emptyBrowseState: some View {
         ScrollView {
@@ -301,7 +313,7 @@ struct SearchView: View {
                     .padding(.horizontal, 20)
                 }
             }
-            .padding(.top, 16)
+            .padding(.top, 12)
             .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -312,14 +324,14 @@ struct SearchView: View {
             return Array(browseCategories.prefix(14))
         }
         return [
-            MoodCategory(id: "fb_vpop", title: "V-Pop", browseId: "", params: nil, accentColorValue: 0xFFFA2D48),
-            MoodCategory(id: "fb_pop", title: "Pop", browseId: "", params: nil, accentColorValue: 0xFFFF6B35),
-            MoodCategory(id: "fb_chill", title: "Chill", browseId: "", params: nil, accentColorValue: 0xFF3A86FF),
-            MoodCategory(id: "fb_hiphop", title: "Hip-Hop", browseId: "", params: nil, accentColorValue: 0xFF8338EC),
-            MoodCategory(id: "fb_kpop", title: "K-Pop", browseId: "", params: nil, accentColorValue: 0xFFE63946),
-            MoodCategory(id: "fb_rnb", title: "R&B", browseId: "", params: nil, accentColorValue: 0xFF2A9D8F),
-            MoodCategory(id: "fb_workout", title: "Workout", browseId: "", params: nil, accentColorValue: 0xFFF77F00),
-            MoodCategory(id: "fb_focus", title: "Focus", browseId: "", params: nil, accentColorValue: 0xFF457B9D)
+            MoodCategory(id: "fb_vpop", title: "V-Pop", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_pop", title: "Pop", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_chill", title: "Chill", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_hiphop", title: "Hip-Hop", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_kpop", title: "K-Pop", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_rnb", title: "R&B", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_workout", title: "Workout", browseId: "", params: nil, accentColorValue: nil),
+            MoodCategory(id: "fb_focus", title: "Focus", browseId: "", params: nil, accentColorValue: nil)
         ]
     }
 
@@ -362,7 +374,7 @@ struct SearchView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
-    // MARK: - Catalog Results List (Songs, Albums, Artists, Playlists)
+    // MARK: - Catalog Results List
 
     private var catalogResultsList: some View {
         let allSongTracks = results.compactMap(\.track)
@@ -422,6 +434,13 @@ struct SearchView: View {
                     .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 16))
 
                 case .album(let browseId), .playlist(let browseId):
+                    let subtitleText: String = {
+                        let sub = item.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if sub.isEmpty { return item.typeLabel }
+                        if sub.lowercased().hasPrefix(item.typeLabel.lowercased()) { return sub }
+                        return "\(item.typeLabel) · \(sub)"
+                    }()
+
                     Button {
                         isSearchFocused = false
                         Haptics.light()
@@ -438,7 +457,7 @@ struct SearchView: View {
                                     .font(.body.weight(.medium))
                                     .foregroundStyle(Color.primary)
                                     .lineLimit(1)
-                                Text(item.subtitle.isEmpty ? item.typeLabel : "\(item.typeLabel) · \(item.subtitle)")
+                                Text(subtitleText)
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)

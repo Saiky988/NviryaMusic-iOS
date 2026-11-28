@@ -1209,6 +1209,7 @@ private struct SyncedLyricsPanel: View {
 
                             ForEach(Array(preparedLines.enumerated()), id: \.element.id) { index, prepared in
                                 let isActive = lyrics.isSynced && activeIdx == index
+                                let isJustFinished = lyrics.isSynced && activeIdx == index + 1
                                 let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
 
                                 Button {
@@ -1225,6 +1226,7 @@ private struct SyncedLyricsPanel: View {
                                         activeIndex: activeIdx,
                                         isSynced: lyrics.isSynced,
                                         isActive: isActive,
+                                        isJustFinished: isJustFinished,
                                         distance: distance,
                                         useWordSweep: useWordSweep,
                                         focusScaleEnabled: focusScaleEnabled,
@@ -1327,15 +1329,11 @@ private struct CascadingLyricBlock: View {
     let activeIndex: Int?
     let isSynced: Bool
     let isActive: Bool
+    let isJustFinished: Bool
     let distance: Int
     let useWordSweep: Bool
     let focusScaleEnabled: Bool
     let reduceMotion: Bool
-
-    /// Smoothly decays from 1.0 -> 0.0 over 0.58s right when this line stops being active,
-    /// so Word-by-Word glides seamlessly from bright lifted white back to dim resting gray
-    /// instead of snapping abruptly on view swap, while keeping ZERO 20fps cost on inactive lines.
-    @State private var exitFade: Double = 0.0
 
     var body: some View {
         let baseOpacity: Double = {
@@ -1348,18 +1346,18 @@ private struct CascadingLyricBlock: View {
             default: return 0.14
             }
         }()
+        // Keep blur light and static per distance tier so GPU doesn't re-rasterize 30+ Gaussian layers on scroll
         let targetBlur: CGFloat = {
-            if !isSynced || isActive { return 0 }
+            if !isSynced || isActive || distance <= 1 { return 0 }
             switch distance {
-            case 1: return 0.85
-            case 2: return 1.65
-            default: return 2.35
+            case 2: return 1.0
+            default: return 1.7
             }
         }()
         let targetScale: CGFloat = {
             if !isSynced { return 1.0 }
             if !focusScaleEnabled {
-                return isActive ? 1.012 : 0.99
+                return isActive ? 1.01 : 0.99
             }
             if isActive { return 1.02 }
             switch distance {
@@ -1369,60 +1367,70 @@ private struct CascadingLyricBlock: View {
             default: return 0.77
             }
         }()
-        let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.055, 0.30)
 
         VStack(alignment: .leading, spacing: 5) {
             ForEach(Array(prepared.rows.enumerated()), id: \.offset) { rowIdx, rowWords in
-                let rowDelay = blockDelay + (reduceMotion ? 0 : Double(rowIdx) * 0.065)
                 let priorWords = prepared.rows.prefix(rowIdx).reduce(0) { $0 + $1.count }
+                let rowText = rowWords.joined(separator: " ")
 
-                Group {
-                    if isActive && isSynced && useWordSweep {
-                        ActiveLiquidWordRow(
-                            progress: progress,
-                            lyricsOffset: lyricsOffset,
-                            rowWords: rowWords,
-                            priorWordIndex: priorWords,
-                            wordRanges: prepared.wordRanges,
-                            reduceMotion: reduceMotion
+                if isActive && isSynced && useWordSweep {
+                    ActiveLiquidWordRow(
+                        progress: progress,
+                        lyricsOffset: lyricsOffset,
+                        rowWords: rowWords,
+                        priorWordIndex: priorWords,
+                        wordRanges: prepared.wordRanges
+                    )
+                } else if isJustFinished && isSynced && useWordSweep {
+                    // Mounts at 100% solid white on Frame 0 (zero gray flash!) and glides smoothly to resting opacity
+                    FadingOutLyricRow(
+                        text: rowText,
+                        targetOpacity: baseOpacity
+                    )
+                } else {
+                    Text(rowText)
+                        .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(baseOpacity))
+                        .shadow(
+                            color: isActive ? Color.white.opacity(0.26) : Color.clear,
+                            radius: isActive ? 8 : 0
                         )
-                    } else {
-                        let renderedOpacity = isActive
-                            ? 1.0
-                            : (baseOpacity + (1.0 - baseOpacity) * exitFade)
-                        let exitLift: CGFloat = (reduceMotion || isActive) ? 0 : CGFloat(-0.7 * exitFade)
-
-                        Text(rowWords.joined(separator: " "))
-                            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
-                            .foregroundStyle(Color.white.opacity(renderedOpacity))
-                            .shadow(
-                                color: Color.white.opacity(isActive ? 0.28 : (0.26 * exitFade)),
-                                radius: isActive ? 9 : CGFloat(7.0 * exitFade)
-                            )
-                            .offset(y: exitLift)
-                            .animation(.easeOut(duration: 0.50), value: isActive)
-                    }
+                        .animation(.easeOut(duration: 0.45), value: isActive)
                 }
-                .blur(radius: targetBlur * CGFloat(1.0 - exitFade * 0.85))
-                .scaleEffect(targetScale, anchor: .leading)
-                .offset(y: isActive ? -0.8 : 0.8)
-                .animation(
-                    .spring(response: 0.78, dampingFraction: 0.72).delay(rowDelay),
-                    value: activeIndex
-                )
             }
         }
+        .blur(radius: targetBlur)
+        .scaleEffect(targetScale, anchor: .leading)
+        .offset(y: isActive ? -1.0 : 0.0)
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.42),
+            value: activeIndex
+        )
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: isActive) { nowActive in
-            if !nowActive && isSynced {
-                exitFade = 1.0
-                withAnimation(.easeOut(duration: 0.58)) {
-                    exitFade = 0.0
+    }
+}
+
+/// Mounts at 1.0 (full bright white + glow) on Frame 0 when a Word-by-Word line finishes,
+/// then glides smoothly to resting opacity over 0.55s with zero 1-frame snap and zero 20fps ticks.
+private struct FadingOutLyricRow: View {
+    let text: String
+    let targetOpacity: Double
+    @State private var highlight: Double = 1.0
+
+    var body: some View {
+        let opacity = targetOpacity + (1.0 - targetOpacity) * highlight
+        Text(text)
+            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
+            .foregroundStyle(Color.white.opacity(opacity))
+            .shadow(
+                color: Color.white.opacity(0.24 * highlight),
+                radius: CGFloat(7.0 * highlight)
+            )
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.55)) {
+                    highlight = 0.0
                 }
-            } else if nowActive {
-                exitFade = 0.0
             }
-        }
     }
 }
 
@@ -1433,7 +1441,6 @@ private struct ActiveLiquidWordRow: View {
     let rowWords: [String]
     let priorWordIndex: Int
     let wordRanges: [(start: TimeInterval, end: TimeInterval)]
-    let reduceMotion: Bool
 
     var body: some View {
         let now = progress.currentTime + lyricsOffset
@@ -1443,8 +1450,7 @@ private struct ActiveLiquidWordRow: View {
                 let wordProgress = progressForWord(at: globalIdx, now: now)
                 LiquidWordToken(
                     word: word,
-                    progress: wordProgress,
-                    reduceMotion: reduceMotion
+                    progress: wordProgress
                 )
             }
         }
@@ -1458,17 +1464,16 @@ private struct ActiveLiquidWordRow: View {
     }
 }
 
+/// Pure, silky horizontal liquid light sweep with zero per-word vertical subpixel jitter.
 private struct LiquidWordToken: View {
     let word: String
     let progress: Double
-    let reduceMotion: Bool
 
     var body: some View {
         let p = min(max(progress, 0), 1)
-        let softEdge = 0.24
+        let softEdge = 0.26
         let trail = p * (1.0 + softEdge) - softEdge
         let lead = trail + softEdge
-        let lift: CGFloat = reduceMotion ? 0 : CGFloat(-0.7 * p)
 
         Text(word)
             .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
@@ -1494,10 +1499,9 @@ private struct LiquidWordToken: View {
                     )
             )
             .shadow(
-                color: Color.white.opacity(0.26 * p),
+                color: Color.white.opacity(0.24 * p),
                 radius: 7 * p
             )
-            .offset(y: lift)
             .animation(.linear(duration: 0.05), value: p)
     }
 }

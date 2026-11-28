@@ -7,64 +7,43 @@ struct MainTabView: View {
     @State private var nowPlayingDragProgress: CGFloat = 0
 
     var body: some View {
-        ZStack {
-            if player.isShowingNowPlaying {
-                Color.black
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-
-            // IMPORTANT: Do NOT apply `.ignoresSafeArea()` to TabView.
-            // Letting TabView respect system safe areas allows UIKit's native frosted glass
-            // UINavigationBar and UITabBar to extend edge-to-edge behind the status bar
-            // and home indicator without white safe-area strips.
-            ZStack(alignment: .bottom) {
-                TabView(selection: $selectedTab) {
-                    HomeView()
-                        .tabItem {
-                            Label("Home", systemImage: "house.fill")
-                        }
-                        .tag(0)
-
-                    DiscoverView()
-                        .tabItem {
-                            Label("Discover", systemImage: "square.grid.2x2.fill")
-                        }
-                        .tag(1)
-
-                    LibraryView()
-                        .tabItem {
-                            Label("Library", systemImage: "square.stack.fill")
-                        }
-                        .tag(2)
-
-                    SearchView()
-                        .tabItem {
-                            Label("Search", systemImage: "magnifyingglass")
-                        }
-                        .tag(3)
+        // TabView MUST be the direct root view (never wrapped inside a safe-area-bounded ZStack)
+        // so UIKit promotes UITabBarController to span the full physical screen and lets native
+        // frosted glass UINavigationBar & UITabBar bleed edge-to-edge behind the status bar
+        // and home indicator with zero white safe-area strips.
+        TabView(selection: $selectedTab) {
+            HomeView()
+                .tabItem {
+                    Label("Home", systemImage: "house.fill")
                 }
-                .tint(Brand.accent)
+                .tag(0)
 
-                if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
-                    MiniPlayerBar()
-                        .padding(.bottom, 56)
+            DiscoverView()
+                .tabItem {
+                    Label("Discover", systemImage: "square.grid.2x2.fill")
                 }
-            }
-            .clipShape(RoundedRectangle(
-                cornerRadius: player.isShowingNowPlaying ? max(0, 22 * (1 - nowPlayingDragProgress)) : 0,
-                style: .continuous
-            ))
-            .scaleEffect(
-                player.isShowingNowPlaying ? (0.93 + 0.07 * nowPlayingDragProgress) : 1.0
-            )
-            .overlay(
-                Color.black
-                    .opacity(player.isShowingNowPlaying ? Double(0.35 * (1 - nowPlayingDragProgress)) : 0)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            )
+                .tag(1)
 
+            LibraryView()
+                .tabItem {
+                    Label("Library", systemImage: "square.stack.fill")
+                }
+                .tag(2)
+
+            SearchView()
+                .tabItem {
+                    Label("Search", systemImage: "magnifyingglass")
+                }
+                .tag(3)
+        }
+        .tint(Brand.accent)
+        .overlay(alignment: .bottom) {
+            if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
+                MiniPlayerBar()
+                    .padding(.bottom, 56)
+            }
+        }
+        .overlay {
             if player.isShowingNowPlaying {
                 NowPlayingSheet(
                     dragProgress: $nowPlayingDragProgress,
@@ -77,7 +56,6 @@ struct MainTabView: View {
                 )
                 .ignoresSafeArea()
                 .transition(.move(edge: .bottom))
-                .zIndex(10)
             }
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: player.isShowingNowPlaying)
