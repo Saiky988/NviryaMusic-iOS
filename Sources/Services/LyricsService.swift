@@ -179,9 +179,9 @@ actor LyricsService {
 
     private func convertLrcLibTrack(_ track: LrcLibTrack) -> LyricsResult? {
         if let synced = track.syncedLyrics, !synced.isEmpty {
-            let parsed = Self.parseLRC(synced)
+            let (parsed, hasWords) = Self.parseEnhancedLRC(synced)
             if !parsed.isEmpty {
-                return LyricsResult(lines: parsed, isSynced: true, provider: "LRCLIB")
+                return LyricsResult(lines: parsed, isSynced: true, hasWordTimings: hasWords, provider: "LRCLIB")
             }
         }
         if let plain = track.plainLyrics, !plain.isEmpty {
@@ -275,10 +275,9 @@ actor LyricsService {
                 }
             }
             if let rich = match.richSyncLyrics, !rich.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let stripped = rich.replacingOccurrences(of: #"<\d{1,2}:\d{2}[\.:]\d{1,3}>"#, with: "", options: .regularExpression)
-                let parsed = Self.parseLRC(stripped)
+                let (parsed, hasWords) = Self.parseEnhancedLRC(rich)
                 if !parsed.isEmpty {
-                    return LyricsResult(lines: parsed, isSynced: true, provider: "SimpMusic")
+                    return LyricsResult(lines: parsed, isSynced: true, hasWordTimings: hasWords, provider: "SimpMusic")
                 }
             }
             if let plain = match.plainLyric, !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -452,6 +451,96 @@ actor LyricsService {
         return parsed.enumerated().map { idx, item in
             LyricLine(id: idx, time: item.0, text: item.1)
         }
+    }
+
+    /// Parses standard [mm:ss.xx] LRC and Enhanced LRC with inline <mm:ss.xx> word timestamps.
+    static func parseEnhancedLRC(_ raw: String) -> ([LyricLine], Bool) {
+        let linePattern = #"\[(\d{1,2}):(\d{2})(?:[\.:](\d{1,3}))?\]"#
+        let wordPattern = #"<(\d{1,2}):(\d{2})(?:[\.:](\d{1,3}))?>"#
+        guard let lineRegex = try? NSRegularExpression(pattern: linePattern),
+              let wordRegex = try? NSRegularExpression(pattern: wordPattern) else {
+            return (parseLRC(raw), false)
+        }
+
+        func toTime(_ minStr: String, _ secStr: String, _ fracStr: String) -> TimeInterval {
+            let minutes = Double(minStr) ?? 0
+            let seconds = Double(secStr) ?? 0
+            let fraction: Double
+            if fracStr.count == 3 {
+                fraction = (Double(fracStr) ?? 0) / 1000.0
+            } else if fracStr.count == 2 {
+                fraction = (Double(fracStr) ?? 0) / 100.0
+            } else {
+                fraction = (Double(fracStr) ?? 0) / 10.0
+            }
+            return minutes * 60.0 + seconds + fraction
+        }
+
+        var entries: [(TimeInterval, String, [LyricWord]?)] = []
+        var anyWordTimings = false
+
+        for line in raw.components(separatedBy: .newlines) {
+            let nsLine = line as NSString
+            let lineMatches = lineRegex.matches(in: line, range: NSRange(location: 0, length: nsLine.length))
+            guard !lineMatches.isEmpty else { continue }
+
+            let bodyStart = lineMatches.last.map { $0.range.location + $0.range.length } ?? 0
+            let rawBody = nsLine.substring(from: bodyStart).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !rawBody.isEmpty else { continue }
+
+            let nsBody = rawBody as NSString
+            let wordMatches = wordRegex.matches(in: rawBody, range: NSRange(location: 0, length: nsBody.length))
+
+            var parsedWords: [LyricWord]? = nil
+            let plainText: String
+
+            if !wordMatches.isEmpty {
+                anyWordTimings = true
+                var words: [LyricWord] = []
+                for (i, wm) in wordMatches.enumerated() {
+                    let t = toTime(
+                        nsBody.substring(with: wm.range(at: 1)),
+                        nsBody.substring(with: wm.range(at: 2)),
+                        wm.range(at: 3).location != NSNotFound ? nsBody.substring(with: wm.range(at: 3)) : "0"
+                    )
+                    let segStart = wm.range.location + wm.range.length
+                    let segEnd = (i + 1 < wordMatches.count) ? wordMatches[i + 1].range.location : nsBody.length
+                    if segEnd > segStart {
+                        let seg = nsBody.substring(with: NSRange(location: segStart, length: segEnd - segStart))
+                            .trimmingCharacters(in: .whitespaces)
+                        if !seg.isEmpty {
+                            words.append(LyricWord(id: words.count, time: t, text: seg))
+                        }
+                    }
+                }
+                if !words.isEmpty {
+                    parsedWords = words
+                    plainText = words.map(\.text).joined(separator: " ")
+                } else {
+                    plainText = wordRegex.stringByReplacingMatches(in: rawBody, range: NSRange(location: 0, length: nsBody.length), withTemplate: "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            } else {
+                plainText = rawBody
+            }
+
+            guard !plainText.isEmpty else { continue }
+
+            for lm in lineMatches {
+                let t = toTime(
+                    nsLine.substring(with: lm.range(at: 1)),
+                    nsLine.substring(with: lm.range(at: 2)),
+                    lm.range(at: 3).location != NSNotFound ? nsLine.substring(with: lm.range(at: 3)) : "0"
+                )
+                entries.append((t, plainText, parsedWords))
+            }
+        }
+
+        entries.sort { $0.0 < $1.0 }
+        let result = entries.enumerated().map { idx, item in
+            LyricLine(id: idx, time: item.0, text: item.1, words: item.2)
+        }
+        return (result, anyWordTimings)
     }
 
     static func parsePlain(_ raw: String) -> [LyricLine] {

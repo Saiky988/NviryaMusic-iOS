@@ -15,7 +15,7 @@ struct TrackRowView: View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 ZStack {
-                    ArtworkImageView(url: track.highResArtworkURL, size: 48, cornerRadius: 7)
+                    ArtworkImageView(candidates: track.highResArtworkCandidates, size: 48, cornerRadius: 7)
                     if isCurrent {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(Color.black.opacity(0.4))

@@ -1,11 +1,23 @@
 import SwiftUI
 
 struct ArtworkImageView: View {
-    let url: URL?
-    let size: CGFloat
+    let candidates: [URL]
+    let size: CGFloat?
     var cornerRadius: CGFloat = 8
 
     @State private var image: UIImage?
+
+    init(url: URL?, size: CGFloat, cornerRadius: CGFloat = 8) {
+        self.candidates = url.map { [$0] } ?? []
+        self.size = size
+        self.cornerRadius = cornerRadius
+    }
+
+    init(candidates: [URL], size: CGFloat? = nil, cornerRadius: CGFloat = 8) {
+        self.candidates = candidates
+        self.size = size
+        self.cornerRadius = cornerRadius
+    }
 
     var body: some View {
         ZStack {
@@ -16,24 +28,37 @@ struct ArtworkImageView: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
+                    .transition(.opacity.animation(.easeInOut(duration: 0.22)))
             } else {
                 Image(systemName: "music.note")
-                    .font(.system(size: max(14, size * 0.34), weight: .medium))
+                    .font(.system(size: max(16, (size ?? 120) * 0.30), weight: .medium))
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(width: size, height: size)
+        .modifier(OptionalSquareFrame(size: size))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .task(id: url) {
-            guard let url else {
+        .task(id: candidates) {
+            guard !candidates.isEmpty else {
                 image = nil
                 return
             }
-            if let cached = ImageCache.shared.cachedImage(for: url) {
+            if let cached = ImageCache.shared.cachedImage(for: candidates) {
                 image = cached
                 return
             }
-            image = await ImageCache.shared.loadImage(from: url)
+            image = await ImageCache.shared.loadImage(from: candidates)
+        }
+    }
+}
+
+private struct OptionalSquareFrame: ViewModifier {
+    let size: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let size {
+            content.frame(width: size, height: size)
+        } else {
+            content
         }
     }
 }

@@ -5,6 +5,36 @@ enum Brand {
     static let accent = Color(red: 0.98, green: 0.18, blue: 0.28)
 }
 
+enum ArtworkDisplayStyle: String, CaseIterable, Identifiable {
+    case fullBleed
+    case floatingCard
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .fullBleed: return "Full-Bleed Artwork"
+        case .floatingCard: return "Floating Card"
+        }
+    }
+}
+
+enum LyricsHighlightMode: String, CaseIterable, Identifiable {
+    case auto
+    case wordByWord
+    case lineByLine
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Auto"
+        case .wordByWord: return "Word-by-Word"
+        case .lineByLine: return "Line-by-Line"
+        }
+    }
+}
+
 struct Track: Identifiable, Codable, Hashable {
     let id: String
     let title: String
@@ -13,17 +43,57 @@ struct Track: Identifiable, Codable, Hashable {
     let durationSeconds: Int?
     let thumbnailURL: String?
 
-    var highResArtworkURL: URL? {
-        guard let raw = thumbnailURL, !raw.isEmpty else { return nil }
-        if raw.contains("lh3.googleusercontent.com") || raw.contains("yt3.ggpht.com") {
-            let upgraded = raw.replacingOccurrences(
-                of: #"=w\d+-h\d+[^&]*"#,
-                with: "=w600-h600-l90-rj",
-                options: .regularExpression
-            )
-            return URL(string: upgraded)
+    /// Ordered high-resolution artwork candidates with smart fallback (1080p / maxresdefault -> hq720 -> hqdefault -> original).
+    var highResArtworkCandidates: [URL] {
+        var urls: [URL] = []
+
+        func appendUnique(_ string: String?) {
+            guard let string, !string.isEmpty, let url = URL(string: string) else { return }
+            if !urls.contains(url) {
+                urls.append(url)
+            }
         }
-        return URL(string: raw)
+
+        if let raw = thumbnailURL, !raw.isEmpty {
+            let cleanRaw = raw.components(separatedBy: "?").first ?? raw
+
+            if raw.contains("lh3.googleusercontent.com") || raw.contains("yt3.ggpht.com") {
+                if raw.range(of: #"=w\d+-h\d+[^&]*"#, options: .regularExpression) != nil {
+                    let hd = raw.replacingOccurrences(
+                        of: #"=w\d+-h\d+[^&]*"#,
+                        with: "=w1080-h1080-l95-rj",
+                        options: .regularExpression
+                    )
+                    appendUnique(hd)
+                } else if raw.range(of: #"=s\d+[^&]*"#, options: .regularExpression) != nil {
+                    let hd = raw.replacingOccurrences(
+                        of: #"=s\d+[^&]*"#,
+                        with: "=s1080",
+                        options: .regularExpression
+                    )
+                    appendUnique(hd)
+                } else {
+                    appendUnique(raw + "=w1080-h1080-l95-rj")
+                }
+            } else if cleanRaw.contains("i.ytimg.com/vi/") || cleanRaw.contains("img.youtube.com/vi/") {
+                appendUnique("https://i.ytimg.com/vi/\(id)/maxresdefault.jpg")
+                appendUnique("https://i.ytimg.com/vi/\(id)/hq720.jpg")
+                appendUnique("https://i.ytimg.com/vi/\(id)/sddefault.jpg")
+                appendUnique("https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+            }
+
+            appendUnique(raw)
+        } else if !id.isEmpty {
+            appendUnique("https://i.ytimg.com/vi/\(id)/maxresdefault.jpg")
+            appendUnique("https://i.ytimg.com/vi/\(id)/hq720.jpg")
+            appendUnique("https://i.ytimg.com/vi/\(id)/hqdefault.jpg")
+        }
+
+        return urls
+    }
+
+    var highResArtworkURL: URL? {
+        highResArtworkCandidates.first
     }
 
     var formattedDuration: String {
@@ -54,15 +124,6 @@ struct Playlist: Identifiable, Codable, Hashable {
     }
 }
 
-struct LibraryBackup: Codable {
-    let version: Int
-    let exportedAt: Date
-    let favorites: [Track]
-    let playlists: [Playlist]
-    let recentlyPlayed: [Track]
-    let recentSearches: [String]
-}
-
 struct HomeSection: Identifiable, Hashable {
     let id: String
     let title: String
@@ -76,18 +137,41 @@ struct StreamInfo: Sendable {
     let bitrate: Int
     let expiresAt: Date
     let durationSeconds: Int?
+    let artworkURL: String?
+}
+
+struct LyricWord: Identifiable, Hashable, Sendable {
+    let id: Int
+    let time: TimeInterval
+    let text: String
 }
 
 struct LyricLine: Identifiable, Hashable, Sendable {
     let id: Int
     let time: TimeInterval
     let text: String
+    let words: [LyricWord]?
+
+    init(id: Int, time: TimeInterval, text: String, words: [LyricWord]? = nil) {
+        self.id = id
+        self.time = time
+        self.text = text
+        self.words = words
+    }
 }
 
 struct LyricsResult: Equatable, Sendable {
     let lines: [LyricLine]
     let isSynced: Bool
+    let hasWordTimings: Bool
     let provider: String
+
+    init(lines: [LyricLine], isSynced: Bool, hasWordTimings: Bool = false, provider: String) {
+        self.lines = lines
+        self.isSynced = isSynced
+        self.hasWordTimings = hasWordTimings
+        self.provider = provider
+    }
 }
 
 enum RepeatMode: String, CaseIterable, Codable {

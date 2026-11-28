@@ -88,7 +88,7 @@ struct LibraryView: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         GeometryReader { geo in
                                             ArtworkImageView(
-                                                url: track.highResArtworkURL,
+                                                candidates: track.highResArtworkCandidates,
                                                 size: geo.size.width,
                                                 cornerRadius: 10
                                             )
@@ -323,7 +323,7 @@ private struct PlaylistsListView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 ArtworkImageView(
-                                    url: playlist.tracks.first?.highResArtworkURL,
+                                    candidates: playlist.tracks.first?.highResArtworkCandidates ?? [],
                                     size: 52,
                                     cornerRadius: 8
                                 )
@@ -396,7 +396,7 @@ struct PlaylistDetailView: View {
                     Section {
                         HStack(spacing: 14) {
                             ArtworkImageView(
-                                url: playlist.tracks.first?.highResArtworkURL,
+                                candidates: playlist.tracks.first?.highResArtworkCandidates ?? [],
                                 size: 74,
                                 cornerRadius: 10
                             )

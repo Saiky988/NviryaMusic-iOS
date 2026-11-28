@@ -7,7 +7,7 @@ struct MiniPlayerBar: View {
     var body: some View {
         if let track = player.currentTrack {
             HStack(spacing: 12) {
-                ArtworkImageView(url: track.highResArtworkURL, size: 40, cornerRadius: 7)
+                ArtworkImageView(candidates: track.highResArtworkCandidates, size: 40, cornerRadius: 7)
                     .shadow(color: Color.black.opacity(0.14), radius: 4, y: 2)
 
                 Text(track.title)

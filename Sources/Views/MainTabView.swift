@@ -4,39 +4,71 @@ struct MainTabView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
+    @State private var nowPlayingDragProgress: CGFloat = 0
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
-                HomeView()
-                    .tabItem {
-                        Label("Home", systemImage: "house.fill")
-                    }
-                    .tag(0)
+        ZStack {
+            Color.black
+                .ignoresSafeArea()
 
-                LibraryView()
-                    .tabItem {
-                        Label("Library", systemImage: "square.stack.fill")
-                    }
-                    .tag(1)
+            ZStack(alignment: .bottom) {
+                TabView(selection: $selectedTab) {
+                    HomeView()
+                        .tabItem {
+                            Label("Home", systemImage: "house.fill")
+                        }
+                        .tag(0)
 
-                SearchView()
-                    .tabItem {
-                        Label("Search", systemImage: "magnifyingglass")
-                    }
-                    .tag(2)
+                    LibraryView()
+                        .tabItem {
+                            Label("Library", systemImage: "square.stack.fill")
+                        }
+                        .tag(1)
+
+                    SearchView()
+                        .tabItem {
+                            Label("Search", systemImage: "magnifyingglass")
+                        }
+                        .tag(2)
+                }
+                .tint(Brand.accent)
+
+                if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
+                    MiniPlayerBar()
+                        .padding(.bottom, 58)
+                }
             }
-            .tint(Brand.accent)
+            .clipShape(RoundedRectangle(
+                cornerRadius: player.isShowingNowPlaying ? max(0, 22 * (1 - nowPlayingDragProgress)) : 0,
+                style: .continuous
+            ))
+            .scaleEffect(
+                player.isShowingNowPlaying ? (0.93 + 0.07 * nowPlayingDragProgress) : 1.0
+            )
+            .overlay(
+                Color.black
+                    .opacity(player.isShowingNowPlaying ? Double(0.38 * (1 - nowPlayingDragProgress)) : 0)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            )
+            .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.isShowingNowPlaying)
 
-            if player.currentTrack != nil && !keyboard.isVisible {
-                MiniPlayerBar()
-                    .padding(.bottom, 58)
+            if player.isShowingNowPlaying {
+                NowPlayingSheet(
+                    dragProgress: $nowPlayingDragProgress,
+                    onDismiss: {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                            player.isShowingNowPlaying = false
+                            nowPlayingDragProgress = 0
+                        }
+                    }
+                )
+                .transition(.move(edge: .bottom))
+                .zIndex(10)
             }
         }
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
         .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
-        .fullScreenCover(isPresented: $player.isShowingNowPlaying) {
-            NowPlayingSheet()
-        }
     }
 }

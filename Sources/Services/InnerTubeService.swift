@@ -530,9 +530,19 @@ actor InnerTubeService {
         guard let streamingData = root["streamingData"] as? [String: Any] else { return nil }
         let expiresIn = Double((streamingData["expiresInSeconds"] as? String) ?? "") ?? 18000
         let expiresAt = Date().addingTimeInterval(min(expiresIn, 18000))
-        let videoDetailsDuration = (root["videoDetails"] as? [String: Any])
+        let videoDetails = root["videoDetails"] as? [String: Any]
+        let videoDetailsDuration = videoDetails
             .flatMap { $0["lengthSeconds"] as? String }
             .flatMap(Int.init)
+        let bestPlayerArtwork: String? = {
+            guard let thumbObj = videoDetails?["thumbnail"] as? [String: Any],
+                  let list = thumbObj["thumbnails"] as? [[String: Any]] else { return nil }
+            return list.max { lhs, rhs in
+                let lw = (lhs["width"] as? Int ?? 0) * (lhs["height"] as? Int ?? 0)
+                let rw = (rhs["width"] as? Int ?? 0) * (rhs["height"] as? Int ?? 0)
+                return lw < rw
+            }?["url"] as? String
+        }()
 
         let adaptive = (streamingData["adaptiveFormats"] as? [[String: Any]]) ?? []
         let muxed = (streamingData["formats"] as? [[String: Any]]) ?? []
@@ -556,7 +566,8 @@ actor InnerTubeService {
                 mimeType: (best["mimeType"] as? String) ?? "audio/mp4",
                 bitrate: (best["bitrate"] as? Int) ?? 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: videoDetailsDuration ?? approxSec
+                durationSeconds: videoDetailsDuration ?? approxSec,
+                artworkURL: bestPlayerArtwork
             )
         }
 
@@ -568,7 +579,8 @@ actor InnerTubeService {
                 mimeType: "application/vnd.apple.mpegurl",
                 bitrate: 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: videoDetailsDuration
+                durationSeconds: videoDetailsDuration,
+                artworkURL: bestPlayerArtwork
             )
         }
 
@@ -589,7 +601,8 @@ actor InnerTubeService {
                 mimeType: (best["mimeType"] as? String) ?? "video/mp4",
                 bitrate: (best["bitrate"] as? Int) ?? 128_000,
                 expiresAt: expiresAt,
-                durationSeconds: videoDetailsDuration
+                durationSeconds: videoDetailsDuration,
+                artworkURL: bestPlayerArtwork
             )
         }
 

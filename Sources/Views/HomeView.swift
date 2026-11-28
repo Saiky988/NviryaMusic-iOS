@@ -105,7 +105,7 @@ struct HomeView: View {
             player.play(track: track, inQueue: queue)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                ArtworkImageView(url: track.highResArtworkURL, size: 162, cornerRadius: 10)
+                ArtworkImageView(candidates: track.highResArtworkCandidates, size: 162, cornerRadius: 10)
                     .shadow(color: Color.black.opacity(0.08), radius: 5, y: 2)
 
                 Text(track.title)

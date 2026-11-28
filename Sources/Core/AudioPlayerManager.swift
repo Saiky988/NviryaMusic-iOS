@@ -16,6 +16,7 @@ final class PlaybackProgressStore: ObservableObject {
 @MainActor
 final class AudioPlayerManager: ObservableObject {
     @Published private(set) var currentTrack: Track?
+    @Published private(set) var currentArtworkCandidates: [URL] = []
     @Published private(set) var queue: [Track] = []
     @Published private(set) var currentIndex: Int = -1
     @Published private(set) var isPlaying: Bool = false
@@ -35,6 +36,7 @@ final class AudioPlayerManager: ObservableObject {
     @Published var isShowingNowPlaying: Bool = false
 
     let progress = PlaybackProgressStore()
+    let beatPulse = BeatPulseStore()
 
     static let supportedRates: [Float] = [0.75, 1.0, 1.25, 1.5]
 
@@ -119,6 +121,7 @@ final class AudioPlayerManager: ObservableObject {
     func pause() {
         player.pause()
         isPlaying = false
+        beatPulse.beatIntensity = 0
         updateNowPlayingPlaybackState()
     }
 
@@ -316,12 +319,14 @@ final class AudioPlayerManager: ObservableObject {
         queue.removeAll()
         originalQueue.removeAll()
         currentTrack = nil
+        currentArtworkCandidates = []
         currentIndex = -1
         isPlaying = false
         isBuffering = false
         progress.currentTime = 0
         progress.duration = 0
         progress.activeLyricIndex = nil
+        beatPulse.beatIntensity = 0
         expectedTrackDuration = 0
         lyrics = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -347,7 +352,7 @@ final class AudioPlayerManager: ObservableObject {
         repeatMode = repeatMode.next
     }
 
-    // MARK: - Stream Loading, 2x-Duration Fix & 403 Refresh
+    // MARK: - Stream Loading, HD Artwork Upgrade, Beat Tap & 2x-Duration Fix
 
     private func startPlayback(at index: Int, resumeTime: TimeInterval, forceRefresh: Bool) {
         guard queue.indices.contains(index) else { return }
@@ -358,9 +363,11 @@ final class AudioPlayerManager: ObservableObject {
         itemStatusCancellable?.cancel()
 
         currentTrack = track
+        currentArtworkCandidates = track.highResArtworkCandidates
         errorMessage = nil
         isBuffering = true
         hasHandledEndForCurrentItem = false
+        beatPulse.beatIntensity = 0
         player.volume = 1.0
 
         if resumeTime == 0 {
@@ -372,7 +379,7 @@ final class AudioPlayerManager: ObservableObject {
             cachedArtworkImage = nil
             library.recordPlay(track)
             loadLyrics(for: track)
-            loadNowPlayingArtwork(for: track)
+            loadNowPlayingArtwork(for: track, candidates: track.highResArtworkCandidates)
         }
 
         updateNowPlayingMetadata(for: track)
@@ -386,7 +393,18 @@ final class AudioPlayerManager: ObservableObject {
                 )
                 guard !Task.isCancelled else { return }
 
-                // Prefer authoritative InnerTube videoDetails / approxDurationMs over fragmented MP4 AVPlayerItem.duration
+                // Upgrade artwork candidates using /youtubei/v1/player videoDetails.thumbnail if available
+                if let playerThumb = stream.artworkURL, let playerURL = URL(string: playerThumb) {
+                    var upgraded = track.highResArtworkCandidates
+                    if !upgraded.contains(playerURL) {
+                        // Prefer 1080p googleusercontent first, otherwise insert player's highest-res (e.g. hq720) right after maxresdefault
+                        let insertIdx = min(1, upgraded.count)
+                        upgraded.insert(playerURL, at: insertIdx)
+                        self.currentArtworkCandidates = upgraded
+                        self.loadNowPlayingArtwork(for: track, candidates: upgraded)
+                    }
+                }
+
                 if let streamDuration = stream.durationSeconds, streamDuration > 0 {
                     let exact = Double(streamDuration)
                     self.expectedTrackDuration = exact
@@ -395,6 +413,13 @@ final class AudioPlayerManager: ObservableObject {
 
                 let item = AVPlayerItem(url: stream.url)
                 item.preferredForwardBufferDuration = 12
+                AudioBeatAnalyzer.attachTap(to: item) { [weak self] level in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isPlaying else { return }
+                        self.beatPulse.beatIntensity = level
+                    }
+                }
+
                 self.observeItemStatus(item, track: track, resumeTime: resumeTime)
                 self.player.removeAllItems()
                 self.player.replaceCurrentItem(with: item)
@@ -421,7 +446,6 @@ final class AudioPlayerManager: ObservableObject {
                     self.isBuffering = false
                     let itemDur = item.duration.seconds
                     if itemDur.isFinite && itemDur > 0 {
-                        // Guard against YouTube fragmented MP4 reporting 2x duration in AVPlayer
                         if self.expectedTrackDuration <= 0 {
                             self.expectedTrackDuration = itemDur
                             self.progress.duration = itemDur
@@ -467,6 +491,7 @@ final class AudioPlayerManager: ObservableObject {
             return
         }
         isPlaying = false
+        beatPulse.beatIntensity = 0
         errorMessage = item?.error?.localizedDescription ?? "Playback failed."
     }
 
@@ -523,7 +548,7 @@ final class AudioPlayerManager: ObservableObject {
             }
             return
         }
-        let adjusted = time + 0.2
+        let adjusted = time + 0.18
         var low = 0
         var high = lyrics.lines.count - 1
         var result: Int?
@@ -542,7 +567,7 @@ final class AudioPlayerManager: ObservableObject {
         }
     }
 
-    // MARK: - Lazy Audio Session (Never Interrupts Other Apps on Launch)
+    // MARK: - Lazy Audio Session
 
     private func activateAudioSessionIfNeeded() {
         let session = AVAudioSession.sharedInstance()
@@ -558,14 +583,13 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     private func observePlayer() {
-        let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+        let interval = CMTime(seconds: 0.16, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] cmTime in
             Task { @MainActor [weak self] in
                 guard let self, !self.isScrubbing else { return }
                 let sec = cmTime.seconds
                 guard sec.isFinite && sec >= 0 else { return }
 
-                // Enforce real track duration so doubled fragmented MP4 streams never play trailing silence
                 if self.expectedTrackDuration > 5 && sec >= self.expectedTrackDuration - 0.35 && self.isPlaying {
                     self.progress.currentTime = self.expectedTrackDuration
                     self.handleTrackFinished()
@@ -597,6 +621,7 @@ final class AudioPlayerManager: ObservableObject {
                     if !self.isBuffering { self.isBuffering = true }
                 case .paused:
                     if self.isPlaying { self.isPlaying = false }
+                    self.beatPulse.beatIntensity = 0
                 @unknown default:
                     break
                 }
@@ -727,11 +752,11 @@ final class AudioPlayerManager: ObservableObject {
         }
     }
 
-    private func loadNowPlayingArtwork(for track: Track) {
+    private func loadNowPlayingArtwork(for track: Track, candidates: [URL]) {
         artworkTask?.cancel()
-        guard let url = track.highResArtworkURL else { return }
+        guard !candidates.isEmpty else { return }
         artworkTask = Task { [weak self] in
-            guard let image = await ImageCache.shared.loadImage(from: url),
+            guard let image = await ImageCache.shared.loadImage(from: candidates),
                   !Task.isCancelled,
                   let self,
                   self.currentTrack?.id == track.id else { return }
