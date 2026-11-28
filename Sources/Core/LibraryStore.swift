@@ -123,6 +123,16 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
+    func removeFromRecentlyPlayed(_ track: Track) {
+        recentlyPlayed.removeAll { $0.id == track.id }
+        scheduleSave()
+    }
+
+    func clearRecentlyPlayed() {
+        recentlyPlayed.removeAll()
+        scheduleSave()
+    }
+
     func recordSearch(_ query: String) {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -139,69 +149,9 @@ final class LibraryStore: ObservableObject {
         scheduleSave()
     }
 
-    func clearHistory() {
-        recentlyPlayed.removeAll()
+    func clearRecentSearches() {
         recentSearches.removeAll()
         scheduleSave()
-    }
-
-    // MARK: - Storage & JSON Backup
-
-    var storageFileBytes: Int {
-        (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? Int) ?? 0
-    }
-
-    func makeBackupData() throws -> Data {
-        let backup = LibraryBackup(
-            version: 1,
-            exportedAt: Date(),
-            favorites: favorites,
-            playlists: playlists,
-            recentlyPlayed: recentlyPlayed,
-            recentSearches: recentSearches
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(backup)
-    }
-
-    func importBackupData(_ data: Data) throws -> Int {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(LibraryBackup.self, from: data)
-
-        var importedCount = 0
-        for track in backup.favorites.reversed() {
-            if !favorites.contains(where: { $0.id == track.id }) {
-                favorites.insert(track, at: 0)
-                importedCount += 1
-            }
-        }
-        for playlist in backup.playlists {
-            if !playlists.contains(where: { $0.id == playlist.id }) {
-                playlists.append(playlist)
-                importedCount += playlist.tracks.count
-            }
-        }
-        for track in backup.recentlyPlayed.reversed() {
-            if !recentlyPlayed.contains(where: { $0.id == track.id }) {
-                recentlyPlayed.insert(track, at: 0)
-            }
-        }
-        if recentlyPlayed.count > Self.maxRecentTracks {
-            recentlyPlayed.removeLast(recentlyPlayed.count - Self.maxRecentTracks)
-        }
-        for query in backup.recentSearches.reversed() {
-            if !recentSearches.contains(where: { $0.caseInsensitiveCompare(query) == .orderedSame }) {
-                recentSearches.insert(query, at: 0)
-            }
-        }
-        if recentSearches.count > Self.maxRecentSearches {
-            recentSearches.removeLast(recentSearches.count - Self.maxRecentSearches)
-        }
-        scheduleSave()
-        return importedCount
     }
 
     // MARK: - Persistence

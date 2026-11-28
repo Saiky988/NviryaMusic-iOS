@@ -1,4 +1,6 @@
+import AVFoundation
 import AVKit
+import Combine
 import MediaPlayer
 import SwiftUI
 
@@ -15,33 +17,52 @@ struct NowPlayingSheet: View {
 
     @State private var panelMode: PanelMode = .artwork
     @State private var ambientImage: UIImage?
+    @State private var dismissDragOffset: CGFloat = 0
+    @State private var lyricsControlsVisible: Bool = true
+    @State private var hideControlsTask: Task<Void, Never>?
+
+    private var showBottomControls: Bool {
+        panelMode != .lyrics || lyricsControlsVisible
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
-                .fill(Color.white.opacity(0.35))
+                .fill(Color.white.opacity(0.38))
                 .frame(width: 38, height: 5)
                 .padding(.top, 10)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(dismissDragGesture)
 
             if panelMode != .artwork {
                 compactHeader
                     .padding(.horizontal, 24)
                     .padding(.top, 6)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 8)
+                    .gesture(dismissDragGesture)
             }
 
             Group {
                 switch panelMode {
                 case .artwork:
                     artworkPanel
+                        .gesture(dismissDragGesture)
                 case .lyrics:
                     SyncedLyricsPanel(
                         progress: player.progress,
                         lyrics: player.lyrics,
                         isLoading: player.isLoadingLyrics,
                         isPlaying: player.isPlaying,
-                        onSeek: { player.seek(to: $0) }
+                        controlsVisible: lyricsControlsVisible,
+                        onSeek: { time in
+                            player.seek(to: time)
+                            scheduleLyricsControlsAutoHide()
+                        },
+                        onUserInteraction: {
+                            revealLyricsControls()
+                        }
                     )
                 case .queue:
                     queuePanel
@@ -50,45 +71,88 @@ struct NowPlayingSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
-            if let errorMessage = player.errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(Color.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(Color.red.opacity(0.75), in: Capsule())
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 8)
+            if showBottomControls {
+                VStack(spacing: 0) {
+                    if let errorMessage = player.errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(Color.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color.red.opacity(0.75), in: Capsule())
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 8)
+                    }
+
+                    AppleMusicScrubber(
+                        progress: player.progress,
+                        onBeginScrub: {
+                            player.beginScrubbing()
+                            cancelLyricsAutoHide()
+                        },
+                        onEndScrub: { time in
+                            player.endScrubbing(at: time)
+                            if panelMode == .lyrics {
+                                scheduleLyricsControlsAutoHide()
+                            }
+                        }
+                    )
+                    .padding(.horizontal, 26)
+                    .padding(.top, 6)
+
+                    transportControls
+                        .padding(.horizontal, 26)
+                        .padding(.top, 18)
+
+                    AppleMusicVolumeBar(onInteract: {
+                        if panelMode == .lyrics {
+                            scheduleLyricsControlsAutoHide()
+                        }
+                    })
+                    .padding(.horizontal, 26)
+                    .padding(.top, 20)
+
+                    bottomBar
+                        .padding(.horizontal, 36)
+                        .padding(.top, 14)
+                        .padding(.bottom, 16)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-
-            AppleMusicScrubber(
-                progress: player.progress,
-                onBeginScrub: { player.beginScrubbing() },
-                onEndScrub: { player.endScrubbing(at: $0) }
-            )
-            .padding(.horizontal, 26)
-            .padding(.top, 6)
-
-            transportControls
-                .padding(.horizontal, 26)
-                .padding(.top, 20)
-
-            volumeBar
-                .padding(.horizontal, 26)
-                .padding(.top, 22)
-
-            bottomBar
-                .padding(.horizontal, 36)
-                .padding(.top, 16)
-                .padding(.bottom, 22)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ambientBackdrop
                 .ignoresSafeArea()
         }
+        .offset(y: max(0, dismissDragOffset))
         .preferredColorScheme(.dark)
+        .onChange(of: panelMode) { newMode in
+            if newMode == .lyrics {
+                revealLyricsControls()
+            } else {
+                cancelLyricsAutoHide()
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    lyricsControlsVisible = true
+                }
+            }
+        }
+        .onChange(of: player.isPlaying) { playing in
+            if panelMode == .lyrics {
+                if playing {
+                    scheduleLyricsControlsAutoHide()
+                } else {
+                    cancelLyricsAutoHide()
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        lyricsControlsVisible = true
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            cancelLyricsAutoHide()
+        }
         .task(id: player.currentTrack?.highResArtworkURL) {
             guard let url = player.currentTrack?.highResArtworkURL else {
                 ambientImage = nil
@@ -105,12 +169,62 @@ struct NowPlayingSheet: View {
         }
     }
 
+    // MARK: - Drag-Down to Dismiss
+
+    private var dismissDragGesture: some Gesture {
+        DragGesture(minimumDistance: 16)
+            .onChanged { value in
+                if value.translation.height > 0 && abs(value.translation.height) > abs(value.translation.width) {
+                    dismissDragOffset = value.translation.height
+                }
+            }
+            .onEnded { value in
+                if value.translation.height > 110 || value.predictedEndTranslation.height > 260 {
+                    Haptics.light()
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                        dismissDragOffset = 0
+                    }
+                }
+            }
+    }
+
+    // MARK: - 5-Second Auto-Hide Controls in Lyrics Mode
+
+    private func revealLyricsControls() {
+        withAnimation(.easeInOut(duration: 0.32)) {
+            lyricsControlsVisible = true
+        }
+        scheduleLyricsControlsAutoHide()
+    }
+
+    private func scheduleLyricsControlsAutoHide() {
+        hideControlsTask?.cancel()
+        guard panelMode == .lyrics && player.isPlaying else { return }
+        hideControlsTask = Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard panelMode == .lyrics && player.isPlaying else { return }
+                withAnimation(.easeInOut(duration: 0.45)) {
+                    lyricsControlsVisible = false
+                }
+            }
+        }
+    }
+
+    private func cancelLyricsAutoHide() {
+        hideControlsTask?.cancel()
+        hideControlsTask = nil
+    }
+
     // MARK: - Zero-Lag Pre-Blurred Ambient Backdrop
 
     private var ambientBackdrop: some View {
         GeometryReader { geo in
             ZStack {
-                Color(red: 0.10, green: 0.10, blue: 0.12)
+                Color(red: 0.11, green: 0.11, blue: 0.13)
 
                 if let ambientImage {
                     Image(uiImage: ambientImage)
@@ -122,9 +236,9 @@ struct NowPlayingSheet: View {
 
                 LinearGradient(
                     colors: [
-                        Color.black.opacity(0.18),
-                        Color.black.opacity(0.32),
-                        Color.black.opacity(0.54)
+                        Color.black.opacity(0.14),
+                        Color.black.opacity(0.24),
+                        Color.black.opacity(0.42)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
@@ -149,7 +263,7 @@ struct NowPlayingSheet: View {
                     .lineLimit(1)
                 Text(player.currentTrack?.artist ?? "")
                     .font(.subheadline)
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,22 +272,22 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Artwork Panel (Apple Music Layout)
+    // MARK: - Artwork Panel (Apple Music Edge-Feathered Hero Layout)
 
     private var artworkPanel: some View {
         GeometryReader { geo in
-            let maxSide = min(geo.size.width - 52, max(200, geo.size.height - 96), 340)
+            let maxSide = min(geo.size.width - 44, max(210, geo.size.height - 90), 350)
             VStack(spacing: 0) {
-                Spacer(minLength: 10)
+                Spacer(minLength: 6)
 
                 ArtworkImageView(
                     url: player.currentTrack?.highResArtworkURL,
                     size: maxSide,
-                    cornerRadius: 14
+                    cornerRadius: 16
                 )
                 .scaleEffect(player.isPlaying ? 1.0 : 0.86)
                 .shadow(
-                    color: Color.black.opacity(player.isPlaying ? 0.42 : 0.24),
+                    color: Color.black.opacity(player.isPlaying ? 0.38 : 0.22),
                     radius: player.isPlaying ? 26 : 12,
                     y: player.isPlaying ? 14 : 6
                 )
@@ -286,29 +400,18 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Queue Panel (Apple Music Layout with 3 Pill Toggles)
+    // MARK: - Queue Panel with Soft Top/Bottom Fade Mask
 
     private var queuePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                queueTogglePill(
-                    icon: "shuffle",
-                    isActive: player.shuffleEnabled
-                ) {
+                queueTogglePill(icon: "shuffle", isActive: player.shuffleEnabled) {
                     player.toggleShuffle()
                 }
-
-                queueTogglePill(
-                    icon: player.repeatMode.iconName,
-                    isActive: player.repeatMode != .off
-                ) {
+                queueTogglePill(icon: player.repeatMode.iconName, isActive: player.repeatMode != .off) {
                     player.cycleRepeatMode()
                 }
-
-                queueTogglePill(
-                    icon: "infinity",
-                    isActive: player.autoplayEnabled
-                ) {
+                queueTogglePill(icon: "infinity", isActive: player.autoplayEnabled) {
                     player.toggleAutoplay()
                 }
             }
@@ -326,7 +429,7 @@ struct NowPlayingSheet: View {
                         dismiss()
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(Color.white.opacity(0.72))
                     .buttonStyle(.plain)
                 }
             }
@@ -348,7 +451,7 @@ struct NowPlayingSheet: View {
                                     .lineLimit(1)
                                 Text(track.artist)
                                     .font(.subheadline)
-                                    .foregroundStyle(Color.white.opacity(0.65))
+                                    .foregroundStyle(Color.white.opacity(0.68))
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -374,7 +477,18 @@ struct NowPlayingSheet: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .clipped()
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.0),
+                        .init(color: .black, location: 0.05),
+                        .init(color: .black, location: 0.90),
+                        .init(color: .clear, location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -394,12 +508,13 @@ struct NowPlayingSheet: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Transport Controls (Clean Apple Music Icons)
+    // MARK: - Transport Controls
 
     private var transportControls: some View {
         HStack(spacing: 48) {
             Button {
                 player.previousTrack()
+                if panelMode == .lyrics { scheduleLyricsControlsAutoHide() }
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 30, weight: .semibold))
@@ -410,6 +525,7 @@ struct NowPlayingSheet: View {
 
             Button {
                 player.togglePlayPause()
+                if panelMode == .lyrics { scheduleLyricsControlsAutoHide() }
             } label: {
                 Group {
                     if player.isBuffering {
@@ -428,6 +544,7 @@ struct NowPlayingSheet: View {
 
             Button {
                 player.nextTrack()
+                if panelMode == .lyrics { scheduleLyricsControlsAutoHide() }
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 30, weight: .semibold))
@@ -438,30 +555,13 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Volume Bar
-
-    private var volumeBar: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "speaker.fill")
-                .font(.caption)
-                .foregroundStyle(Color.white.opacity(0.65))
-
-            SystemVolumeSlider()
-                .frame(height: 28)
-
-            Image(systemName: "speaker.wave.3.fill")
-                .font(.caption)
-                .foregroundStyle(Color.white.opacity(0.65))
-        }
-    }
-
     // MARK: - Bottom Bar (Lyrics, AirPlay, Queue)
 
     private var bottomBar: some View {
         HStack {
             Button {
                 Haptics.selection()
-                withAnimation(.easeInOut(duration: 0.25)) {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                     panelMode = (panelMode == .lyrics) ? .artwork : .lyrics
                 }
             } label: {
@@ -485,7 +585,7 @@ struct NowPlayingSheet: View {
 
             Button {
                 Haptics.selection()
-                withAnimation(.easeInOut(duration: 0.25)) {
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                     panelMode = (panelMode == .queue) ? .artwork : .queue
                 }
             } label: {
@@ -503,7 +603,7 @@ struct NowPlayingSheet: View {
     }
 }
 
-// MARK: - Isolated Apple Music Capsule Scrubber (Zero Parent Re-renders)
+// MARK: - Isolated Apple Music Capsule Scrubber
 
 private struct AppleMusicScrubber: View {
     @ObservedObject var progress: PlaybackProgressStore
@@ -524,7 +624,7 @@ private struct AppleMusicScrubber: View {
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(0.24))
                     Capsule(style: .continuous)
-                        .fill(Color.white.opacity(isDragging ? 1.0 : 0.85))
+                        .fill(Color.white.opacity(isDragging ? 1.0 : 0.88))
                         .frame(width: max(0, geo.size.width * ratio))
                 }
                 .frame(height: isDragging ? 9 : 6)
@@ -562,14 +662,108 @@ private struct AppleMusicScrubber: View {
     }
 }
 
-// MARK: - Isolated Apple Music Synced Lyrics Panel
+// MARK: - Knobless Apple Music Capsule Volume Bar
+
+private final class VolumeBridge: ObservableObject {
+    @Published var volume: Double = Double(AVAudioSession.sharedInstance().outputVolume)
+    private var observer: NSKeyValueObservation?
+    weak var systemSlider: UISlider?
+
+    init() {
+        observer = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.new]) { [weak self] _, change in
+            guard let value = change.newValue else { return }
+            DispatchQueue.main.async {
+                self?.volume = Double(value)
+            }
+        }
+    }
+
+    func setVolume(_ value: Double) {
+        let clamped = min(max(value, 0), 1)
+        volume = clamped
+        systemSlider?.setValue(Float(clamped), animated: false)
+    }
+}
+
+private struct HiddenVolumeBridgeView: UIViewRepresentable {
+    let bridge: VolumeBridge
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+        view.alpha = 0.001
+        if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
+            bridge.systemSlider = slider
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {
+        if bridge.systemSlider == nil,
+           let slider = uiView.subviews.compactMap({ $0 as? UISlider }).first {
+            bridge.systemSlider = slider
+        }
+    }
+}
+
+private struct AppleMusicVolumeBar: View {
+    let onInteract: () -> Void
+    @StateObject private var bridge = VolumeBridge()
+    @State private var isDragging: Bool = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill")
+                .font(.caption)
+                .foregroundStyle(Color.white.opacity(0.62))
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.24))
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(isDragging ? 1.0 : 0.86))
+                        .frame(width: max(0, geo.size.width * bridge.volume))
+                }
+                .frame(height: isDragging ? 9 : 6)
+                .frame(maxHeight: .infinity, alignment: .center)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            isDragging = true
+                            let pct = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                            bridge.setVolume(pct)
+                            onInteract()
+                        }
+                        .onEnded { value in
+                            let pct = min(max(value.location.x / max(geo.size.width, 1), 0), 1)
+                            bridge.setVolume(pct)
+                            isDragging = false
+                            onInteract()
+                        }
+                )
+                .animation(.easeOut(duration: 0.16), value: isDragging)
+            }
+            .frame(height: 22)
+
+            Image(systemName: "speaker.wave.3.fill")
+                .font(.caption)
+                .foregroundStyle(Color.white.opacity(0.62))
+        }
+        .background(HiddenVolumeBridgeView(bridge: bridge).frame(width: 1, height: 1))
+    }
+}
+
+// MARK: - Elastic Apple Music Synced Lyrics Panel with Soft Edge Fade & Word-Progress Highlight
 
 private struct SyncedLyricsPanel: View {
     @ObservedObject var progress: PlaybackProgressStore
     let lyrics: LyricsResult?
     let isLoading: Bool
     let isPlaying: Bool
+    let controlsVisible: Bool
     let onSeek: (TimeInterval) -> Void
+    let onUserInteraction: () -> Void
 
     var body: some View {
         Group {
@@ -585,35 +779,41 @@ private struct SyncedLyricsPanel: View {
             } else if let lyrics, !lyrics.lines.isEmpty {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 24) {
+                        LazyVStack(alignment: .leading, spacing: 26) {
                             if lyrics.isSynced,
                                let firstTime = lyrics.lines.first?.time,
-                               firstTime > 2.5,
+                               firstTime > 2.0,
                                progress.activeLyricIndex == nil {
                                 IntroPulseDots(isPlaying: isPlaying)
-                                    .padding(.top, 8)
+                                    .padding(.top, 12)
+                                    .id(-1)
                             }
 
                             ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
-                                let isActive = lyrics.isSynced && progress.activeLyricIndex == index
+                                let activeIdx = progress.activeLyricIndex
+                                let isActive = lyrics.isSynced && activeIdx == index
+                                let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
+                                let nextTime: TimeInterval = {
+                                    if index + 1 < lyrics.lines.count {
+                                        return lyrics.lines[index + 1].time
+                                    }
+                                    return max(progress.duration, line.time + 4.0)
+                                }()
+
                                 Button {
                                     if lyrics.isSynced {
                                         Haptics.light()
                                         onSeek(line.time)
                                     }
+                                    onUserInteraction()
                                 } label: {
-                                    Text(line.text)
-                                        .font(.system(size: 27, weight: .bold))
-                                        .foregroundStyle(
-                                            isActive
-                                                ? Color.white
-                                                : Color.white.opacity(lyrics.isSynced ? 0.36 : 0.88)
-                                        )
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .scaleEffect(isActive ? 1.03 : 1.0, anchor: .leading)
-                                        .animation(.easeOut(duration: 0.25), value: isActive)
+                                    lyricLineView(
+                                        line: line,
+                                        isSynced: lyrics.isSynced,
+                                        isActive: isActive,
+                                        distance: distance,
+                                        lineProgress: isActive ? lineProgress(start: line.time, end: nextTime) : 0
+                                    )
                                 }
                                 .buttonStyle(.plain)
                                 .id(index)
@@ -621,23 +821,40 @@ private struct SyncedLyricsPanel: View {
 
                             Text("Lyrics provided by \(lyrics.provider)")
                                 .font(.caption)
-                                .foregroundStyle(Color.white.opacity(0.42))
-                                .padding(.top, 12)
+                                .foregroundStyle(Color.white.opacity(0.4))
+                                .padding(.top, 14)
                         }
                         .padding(.horizontal, 26)
-                        .padding(.vertical, 24)
+                        .padding(.top, 26)
+                        .padding(.bottom, controlsVisible ? 64 : 140)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .clipped()
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 6).onChanged { _ in
+                            onUserInteraction()
+                        }
+                    )
+                    .mask(
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0.0),
+                                .init(color: .black, location: 0.08),
+                                .init(color: .black, location: 0.85),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                     .onChange(of: progress.activeLyricIndex) { newIndex in
                         guard let newIndex else { return }
-                        withAnimation(.easeInOut(duration: 0.4)) {
-                            proxy.scrollTo(newIndex, anchor: .center)
+                        withAnimation(.spring(response: 0.62, dampingFraction: 0.82)) {
+                            proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.26))
                         }
                     }
                     .onAppear {
                         if let current = progress.activeLyricIndex {
-                            proxy.scrollTo(current, anchor: .center)
+                            proxy.scrollTo(current, anchor: UnitPoint(x: 0.5, y: 0.26))
                         }
                     }
                 }
@@ -651,9 +868,80 @@ private struct SyncedLyricsPanel: View {
                         .foregroundStyle(Color.white)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    onUserInteraction()
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func lineProgress(start: TimeInterval, end: TimeInterval) -> Double {
+        let span = max(0.6, end - start)
+        return min(max((progress.currentTime - start) / span, 0), 1)
+    }
+
+    @ViewBuilder
+    private func lyricLineView(
+        line: LyricLine,
+        isSynced: Bool,
+        isActive: Bool,
+        distance: Int,
+        lineProgress: Double
+    ) -> some View {
+        let inactiveOpacity: Double = {
+            if !isSynced { return 0.88 }
+            switch distance {
+            case 1: return 0.42
+            case 2: return 0.28
+            default: return 0.18
+            }
+        }()
+
+        let blurRadius: CGFloat = {
+            if !isSynced || isActive { return 0 }
+            switch distance {
+            case 1: return 0.7
+            case 2: return 1.4
+            default: return 2.0
+            }
+        }()
+
+        Group {
+            if isActive {
+                karaokeText(line.text, progress: lineProgress)
+            } else {
+                Text(line.text)
+                    .foregroundStyle(Color.white.opacity(inactiveOpacity))
+            }
+        }
+        .font(.system(size: 29, weight: .bold))
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .blur(radius: blurRadius)
+        .scaleEffect(isActive ? 1.03 : 0.98, anchor: .leading)
+        .offset(y: isActive ? -2 : 0)
+        .animation(.spring(response: 0.52, dampingFraction: 0.72), value: isActive)
+    }
+
+    private func karaokeText(_ text: String, progress: Double) -> Text {
+        let words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard words.count > 1 else {
+            return Text(text).foregroundColor(Color.white)
+        }
+        let litCount = max(1, Int(ceil(progress * Double(words.count))))
+        let litPart = words.prefix(litCount).joined(separator: " ")
+        let restPart = words.dropFirst(litCount).joined(separator: " ")
+
+        if restPart.isEmpty {
+            return Text(litPart).foregroundColor(Color.white)
+        }
+        return Text(litPart + " ")
+            .foregroundColor(Color.white)
+            + Text(restPart)
+            .foregroundColor(Color.white.opacity(0.45))
     }
 }
 
@@ -662,15 +950,16 @@ private struct IntroPulseDots: View {
     @State private var pulse: Bool = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             ForEach(0..<3, id: \.self) { i in
                 Circle()
                     .fill(Color.white)
-                    .frame(width: 11, height: 11)
+                    .frame(width: 12, height: 12)
+                    .scaleEffect(pulse ? 1.08 : 0.85)
                     .opacity(pulse ? 1.0 : 0.35)
                     .animation(
                         isPlaying
-                            ? .easeInOut(duration: 0.7).repeatForever(autoreverses: true).delay(Double(i) * 0.18)
+                            ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true).delay(Double(i) * 0.18)
                             : .default,
                         value: pulse
                     )
@@ -682,17 +971,7 @@ private struct IntroPulseDots: View {
     }
 }
 
-// MARK: - Native UIKit System Volume & AirPlay Route Picker
-
-private struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.tintColor = .white
-        return view
-    }
-
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
-}
+// MARK: - Native AirPlay Route Picker
 
 private struct AirPlayRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {

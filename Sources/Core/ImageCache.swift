@@ -56,8 +56,8 @@ final class ImageCache {
         return image
     }
 
-    /// Pre-renders a lightweight blurred ambient backdrop off the main thread once per track
-    /// so NowPlayingSheet renders at 120fps with zero real-time blur GPU overhead.
+    /// Pre-renders a rich, smooth Apple Music-style blurred ambient backdrop off the main thread
+    /// once per track for 120fps zero-lag rendering.
     func loadAmbientBackdrop(from url: URL) async -> UIImage? {
         let key = url.absoluteString as NSString
         if let existing = backdropCache.object(forKey: key) {
@@ -70,13 +70,13 @@ final class ImageCache {
         }.value
 
         if let rendered {
-            backdropCache.setObject(rendered, forKey: key, cost: 64 * 64 * 4)
+            backdropCache.setObject(rendered, forKey: key, cost: 96 * 96 * 4)
         }
         return rendered
     }
 
     private func makeBlurredBackdrop(from image: UIImage) -> UIImage? {
-        let thumbSize = CGSize(width: 64, height: 64)
+        let thumbSize = CGSize(width: 96, height: 96)
         let renderer = UIGraphicsImageRenderer(size: thumbSize)
         let small = renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: thumbSize))
@@ -87,7 +87,7 @@ final class ImageCache {
         let clamped = ciInput.clampedToExtent()
         guard let blur = CIFilter(name: "CIGaussianBlur") else { return small }
         blur.setValue(clamped, forKey: kCIInputImageKey)
-        blur.setValue(18.0, forKey: kCIInputRadiusKey)
+        blur.setValue(24.0, forKey: kCIInputRadiusKey)
 
         guard let blurred = blur.outputImage else { return small }
         guard let color = CIFilter(name: "CIColorControls") else {
@@ -97,8 +97,9 @@ final class ImageCache {
             return small
         }
         color.setValue(blurred, forKey: kCIInputImageKey)
-        color.setValue(1.35, forKey: kCIInputSaturationKey)
-        color.setValue(-0.08, forKey: kCIInputBrightnessKey)
+        color.setValue(1.42, forKey: kCIInputSaturationKey)
+        color.setValue(-0.02, forKey: kCIInputBrightnessKey)
+        color.setValue(0.92, forKey: kCIInputContrastKey)
 
         guard let output = color.outputImage?.cropped(to: extent),
               let cgImage = ciContext.createCGImage(output, from: extent) else {

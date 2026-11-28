@@ -45,22 +45,21 @@ struct MiniPlayerBar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
             )
-            .shadow(color: Color.black.opacity(0.14), radius: 14, y: 5)
+            .shadow(color: Color.black.opacity(0.13), radius: 14, y: 4)
             .padding(.horizontal, 12)
-            .padding(.bottom, 6)
             .offset(y: min(0, dragOffset * 0.35))
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
             .onTapGesture {
                 Haptics.light()
                 player.isShowingNowPlaying = true
             }
             .gesture(
-                DragGesture(minimumDistance: 12)
+                DragGesture(minimumDistance: 14)
                     .onChanged { value in
                         if value.translation.height < 0 {
                             dragOffset = value.translation.height

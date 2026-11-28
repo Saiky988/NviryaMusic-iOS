@@ -13,7 +13,11 @@ struct HomeView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 28) {
                     if !library.recentlyPlayed.isEmpty {
-                        shelf(title: "Recently Played", tracks: Array(library.recentlyPlayed.prefix(12)))
+                        shelf(
+                            title: "Recently Played",
+                            tracks: Array(library.recentlyPlayed.prefix(12)),
+                            isRecentShelf: true
+                        )
                     }
 
                     if isLoading && sections.isEmpty {
@@ -42,7 +46,7 @@ struct HomeView: View {
                     } else {
                         ForEach(sections) { section in
                             if section.tracks.count >= 5 {
-                                shelf(title: section.title, tracks: section.tracks)
+                                shelf(title: section.title, tracks: section.tracks, isRecentShelf: false)
                             } else {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Text(section.title)
@@ -63,7 +67,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(.top, 8)
-                .padding(.bottom, player.currentTrack != nil ? 104 : 28)
+                .padding(.bottom, player.currentTrack != nil ? 114 : 28)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Home")
@@ -78,7 +82,7 @@ struct HomeView: View {
         }
     }
 
-    private func shelf(title: String, tracks: [Track]) -> some View {
+    private func shelf(title: String, tracks: [Track], isRecentShelf: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.title2.bold())
@@ -87,7 +91,7 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(tracks) { track in
-                        artworkTile(track: track, queue: tracks)
+                        artworkTile(track: track, queue: tracks, isRecentShelf: isRecentShelf)
                     }
                 }
                 .padding(.horizontal, 20)
@@ -95,7 +99,7 @@ struct HomeView: View {
         }
     }
 
-    private func artworkTile(track: Track, queue: [Track]) -> some View {
+    private func artworkTile(track: Track, queue: [Track], isRecentShelf: Bool) -> some View {
         let isCurrent = player.currentTrack?.id == track.id
         return Button {
             player.play(track: track, inQueue: queue)
@@ -152,6 +156,15 @@ struct HomeView: View {
                     }
                 } label: {
                     Label("Add to Playlist", systemImage: "plus.square.on.square")
+                }
+            }
+
+            if isRecentShelf {
+                Button(role: .destructive) {
+                    Haptics.light()
+                    library.removeFromRecentlyPlayed(track)
+                } label: {
+                    Label("Remove from Recently Played", systemImage: "trash")
                 }
             }
         }

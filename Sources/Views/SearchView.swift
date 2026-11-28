@@ -31,7 +31,7 @@ struct SearchView: View {
 
                         if player.currentTrack != nil {
                             Color.clear
-                                .frame(height: 92)
+                                .frame(height: 98)
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
                         }
@@ -116,7 +116,7 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                Section("Recent Searches") {
+                Section {
                     ForEach(library.recentSearches, id: \.self) { recent in
                         Button {
                             Haptics.light()
@@ -140,14 +140,25 @@ struct SearchView: View {
                             }
                         }
                     }
+                } header: {
+                    HStack {
+                        Text("Recent Searches")
+                        Spacer()
+                        Button("Clear") {
+                            Haptics.light()
+                            library.clearRecentSearches()
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.accent)
+                        .textCase(nil)
+                    }
                 }
 
                 if player.currentTrack != nil {
-                    Section {
-                        Color.clear
-                            .frame(height: 84)
-                            .listRowBackground(Color.clear)
-                    }
+                    Color.clear
+                        .frame(height: 98)
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.plain)

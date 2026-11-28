@@ -29,10 +29,7 @@ struct LibraryView: View {
                         NavigationLink {
                             TrackCollectionView(
                                 title: "Favorites",
-                                tracks: library.favorites,
-                                emptyIcon: "star",
-                                emptyTitle: "No Favorites Yet",
-                                emptySubtitle: "Tap the star on any song to save it here."
+                                kind: .favorites
                             )
                         } label: {
                             categoryRow(title: "Favorites", icon: "star")
@@ -44,10 +41,7 @@ struct LibraryView: View {
                         NavigationLink {
                             TrackCollectionView(
                                 title: "Recently Played",
-                                tracks: library.recentlyPlayed,
-                                emptyIcon: "clock",
-                                emptyTitle: "Nothing Played Yet",
-                                emptySubtitle: "Songs you listen to will appear here."
+                                kind: .recentlyPlayed
                             )
                         } label: {
                             categoryRow(title: "Recently Played", icon: "music.note")
@@ -57,11 +51,22 @@ struct LibraryView: View {
                         Divider().padding(.leading, 20)
                     }
 
-                    Text("Recently Played")
-                        .font(.title2.bold())
-                        .padding(.horizontal, 20)
-                        .padding(.top, 24)
-                        .padding(.bottom, 14)
+                    HStack {
+                        Text("Recently Played")
+                            .font(.title2.bold())
+                        Spacer()
+                        if !library.recentlyPlayed.isEmpty {
+                            Button("Clear") {
+                                Haptics.light()
+                                library.clearRecentlyPlayed()
+                            }
+                            .font(.subheadline)
+                            .foregroundStyle(Brand.accent)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
+                    .padding(.bottom, 14)
 
                     if library.recentlyPlayed.isEmpty {
                         VStack(spacing: 10) {
@@ -104,12 +109,57 @@ struct LibraryView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button {
+                                        player.playNext(track)
+                                    } label: {
+                                        Label("Play Next", systemImage: "text.insert")
+                                    }
+
+                                    Button {
+                                        player.appendToQueue(track)
+                                    } label: {
+                                        Label("Add to Queue", systemImage: "text.append")
+                                    }
+
+                                    Button {
+                                        Haptics.medium()
+                                        library.toggleFavorite(track)
+                                    } label: {
+                                        Label(
+                                            library.isFavorite(track) ? "Undo Favorite" : "Favorite",
+                                            systemImage: library.isFavorite(track) ? "star.slash" : "star"
+                                        )
+                                    }
+
+                                    if !library.playlists.isEmpty {
+                                        Menu {
+                                            ForEach(library.playlists) { playlist in
+                                                Button {
+                                                    Haptics.light()
+                                                    library.addTrack(track, toPlaylist: playlist.id)
+                                                } label: {
+                                                    Label(playlist.name, systemImage: "music.note.list")
+                                                }
+                                            }
+                                        } label: {
+                                            Label("Add to Playlist", systemImage: "plus.square.on.square")
+                                        }
+                                    }
+
+                                    Button(role: .destructive) {
+                                        Haptics.light()
+                                        library.removeFromRecentlyPlayed(track)
+                                    } label: {
+                                        Label("Remove from Recently Played", systemImage: "trash")
+                                    }
+                                }
                             }
                         }
                         .padding(.horizontal, 20)
                     }
                 }
-                .padding(.bottom, player.currentTrack != nil ? 104 : 28)
+                .padding(.bottom, player.currentTrack != nil ? 114 : 28)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Library")
@@ -158,24 +208,34 @@ struct LibraryView: View {
 }
 
 private struct TrackCollectionView: View {
+    enum Kind {
+        case favorites
+        case recentlyPlayed
+    }
+
     let title: String
-    let tracks: [Track]
-    let emptyIcon: String
-    let emptyTitle: String
-    let emptySubtitle: String
+    let kind: Kind
 
     @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var library: LibraryStore
+
+    private var tracks: [Track] {
+        switch kind {
+        case .favorites: return library.favorites
+        case .recentlyPlayed: return library.recentlyPlayed
+        }
+    }
 
     var body: some View {
         Group {
             if tracks.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: emptyIcon)
+                    Image(systemName: kind == .favorites ? "star" : "clock")
                         .font(.system(size: 38, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text(emptyTitle)
+                    Text(kind == .favorites ? "No Favorites Yet" : "Nothing Played Yet")
                         .font(.headline)
-                    Text(emptySubtitle)
+                    Text(kind == .favorites ? "Tap the star on any song to save it here." : "Songs you listen to will appear here.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -189,11 +249,27 @@ private struct TrackCollectionView: View {
                             player.play(track: track, inQueue: tracks)
                         }
                         .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                Haptics.light()
+                                switch kind {
+                                case .favorites:
+                                    library.toggleFavorite(track)
+                                case .recentlyPlayed:
+                                    library.removeFromRecentlyPlayed(track)
+                                }
+                            } label: {
+                                Label(
+                                    kind == .favorites ? "Unfavorite" : "Remove",
+                                    systemImage: kind == .favorites ? "star.slash" : "trash"
+                                )
+                            }
+                        }
                     }
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 88)
+                            .frame(height: 96)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -203,6 +279,16 @@ private struct TrackCollectionView: View {
         }
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(title)
+        .toolbar {
+            if kind == .recentlyPlayed && !tracks.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Clear") {
+                        Haptics.light()
+                        library.clearRecentlyPlayed()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -259,7 +345,7 @@ private struct PlaylistsListView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 88)
+                            .frame(height: 96)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -359,7 +445,7 @@ struct PlaylistDetailView: View {
                     if player.currentTrack != nil {
                         Section {
                             Color.clear
-                                .frame(height: 88)
+                                .frame(height: 96)
                                 .listRowBackground(Color.clear)
                         }
                     }
