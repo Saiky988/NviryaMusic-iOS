@@ -73,12 +73,11 @@ struct HomeView: View {
                     }
                 }
                 .padding(.top, 6)
-                .padding(.bottom, 24)
+                .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }

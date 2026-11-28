@@ -1,69 +1,32 @@
 import SwiftUI
 
-// MARK: - Apple Music Editorial Category Card
+// MARK: - Native iOS Minimal Category Tile (Zero Gradients / Zero Watermark Clutter)
 
-struct AppleMusicCategoryCard: View {
-    let category: MoodCategory
+struct NativeCategoryTile: View {
+    let title: String
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: category.richGradientColors,
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
 
-            // Subtle ambient top-left glow
-            RadialGradient(
-                colors: [Color.white.opacity(0.16), Color.clear],
-                center: .topLeading,
-                startRadius: 4,
-                endRadius: 110
-            )
+            Spacer(minLength: 4)
 
-            // Clipped monochrome SF Symbol watermark at top-right / bottom-right
-            GeometryReader { geo in
-                Image(systemName: category.watermarkSymbol)
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.22))
-                    .rotationEffect(.degrees(-12))
-                    .position(x: geo.size.width - 26, y: geo.size.height - 28)
-            }
-            .allowsHitTesting(false)
-
-            // Bottom-left bold white editorial title
-            VStack {
-                Spacer()
-                HStack {
-                    Text(category.title)
-                        .font(.headline.bold())
-                        .foregroundStyle(Color.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 1)
-                    Spacer(minLength: 28)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
-        .frame(height: 88)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.36), Color.white.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.75
-                )
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .background(
+            Color(uiColor: .secondarySystemFill),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
-        .shadow(color: Color.black.opacity(0.10), radius: 6, y: 3)
     }
 }
-
 
 // MARK: - Shared Apple Music Browse Section Renderer
 
@@ -189,13 +152,12 @@ struct BrowseSectionView: View {
 
     private var fourRowSongColumns: some View {
         let tracks = section.tracks
-        let isRanked = section.layout == .rankedSongs
         let columns = stride(from: 0, to: section.items.count, by: 4).map { start in
             Array(section.items[start..<min(start + 4, section.items.count)])
         }
 
         return ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(alignment: .top, spacing: 14) {
+            LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, colItems in
                     VStack(spacing: 0) {
                         ForEach(Array(colItems.enumerated()), id: \.element.id) { rowIdx, item in
@@ -213,35 +175,19 @@ struct BrowseSectionView: View {
                                         onNavigate(.artist(browseId: bid, name: name, thumbnailURL: thumb))
                                     }
                                 )
-                                .padding(.vertical, 7)
+                                .padding(.vertical, 6)
 
                                 if rowIdx < colItems.count - 1 {
                                     Divider()
-                                        .padding(.leading, (item.rank != nil ? 84 : 60))
+                                        .padding(.leading, (item.rank != nil ? 86 : 60))
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, isRanked ? 14 : 0)
-                    .padding(.vertical, isRanked ? 6 : 0)
-                    .frame(width: isRanked ? 324 : 312)
-                    .background {
-                        if isRanked {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(.regularMaterial)
-                        }
-                    }
-                    .overlay {
-                        if isRanked {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
-                        }
-                    }
-                    .shadow(color: isRanked ? Color.black.opacity(0.07) : Color.clear, radius: 10, y: 4)
+                    .frame(width: 312)
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, isRanked ? 4 : 0)
         }
     }
 
@@ -313,7 +259,7 @@ struct BrowseSectionView: View {
                     Haptics.light()
                     onNavigate(.category(browseId: cat.browseId, params: cat.params, title: cat.title))
                 } label: {
-                    AppleMusicCategoryCard(category: cat)
+                    NativeCategoryTile(title: cat.title)
                 }
                 .buttonStyle(.plain)
             }
@@ -498,11 +444,10 @@ struct AlbumDetailView: View {
                     }
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
         .background(Color(uiColor: .systemBackground))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
@@ -674,11 +619,10 @@ struct ArtistDetailView: View {
                     }
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
         .background(Color(uiColor: .systemBackground))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .task {
             await loadArtist()
         }
@@ -830,12 +774,11 @@ struct CategoryDetailView: View {
                 }
             }
             .padding(.top, 12)
-            .padding(.bottom, 24)
+            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
-        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .task {
             await loadCategory()
         }

@@ -8,46 +8,49 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemBackground)
-                .ignoresSafeArea()
-
             if player.isShowingNowPlaying {
                 Color.black
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
 
-            TabView(selection: $selectedTab) {
-                HomeView()
-                    .withMiniPlayerBar()
-                    .tabItem {
-                        Label("Home", systemImage: "house.fill")
-                    }
-                    .tag(0)
+            // IMPORTANT: Do NOT apply `.ignoresSafeArea()` to TabView.
+            // Letting TabView respect system safe areas allows UIKit's native frosted glass
+            // UINavigationBar and UITabBar to extend edge-to-edge behind the status bar
+            // and home indicator without white safe-area strips.
+            ZStack(alignment: .bottom) {
+                TabView(selection: $selectedTab) {
+                    HomeView()
+                        .tabItem {
+                            Label("Home", systemImage: "house.fill")
+                        }
+                        .tag(0)
 
-                DiscoverView()
-                    .withMiniPlayerBar()
-                    .tabItem {
-                        Label("Discover", systemImage: "square.grid.2x2.fill")
-                    }
-                    .tag(1)
+                    DiscoverView()
+                        .tabItem {
+                            Label("Discover", systemImage: "square.grid.2x2.fill")
+                        }
+                        .tag(1)
 
-                LibraryView()
-                    .withMiniPlayerBar()
-                    .tabItem {
-                        Label("Library", systemImage: "square.stack.fill")
-                    }
-                    .tag(2)
+                    LibraryView()
+                        .tabItem {
+                            Label("Library", systemImage: "square.stack.fill")
+                        }
+                        .tag(2)
 
-                SearchView()
-                    .withMiniPlayerBar()
-                    .tabItem {
-                        Label("Search", systemImage: "magnifyingglass")
-                    }
-                    .tag(3)
+                    SearchView()
+                        .tabItem {
+                            Label("Search", systemImage: "magnifyingglass")
+                        }
+                        .tag(3)
+                }
+                .tint(Brand.accent)
+
+                if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
+                    MiniPlayerBar()
+                        .padding(.bottom, 56)
+                }
             }
-            .tint(Brand.accent)
-            .ignoresSafeArea()
             .clipShape(RoundedRectangle(
                 cornerRadius: player.isShowingNowPlaying ? max(0, 22 * (1 - nowPlayingDragProgress)) : 0,
                 style: .continuous

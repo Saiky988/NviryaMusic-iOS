@@ -11,7 +11,7 @@ struct NviryaMusicApp: App {
         let store = LibraryStore()
         _library = StateObject(wrappedValue: store)
         _player = StateObject(wrappedValue: AudioPlayerManager(library: store))
-        Self.configureSystemChromeAppearance()
+        Self.configureNativeGlassBars()
     }
 
     var body: some Scene {
@@ -24,20 +24,18 @@ struct NviryaMusicApp: App {
         }
     }
 
-    private static func configureSystemChromeAppearance() {
+    /// Ensures native iOS frosted glass bars extend seamlessly into the top status bar
+    /// and bottom home indicator safe zones without opaque white cutoffs.
+    private static func configureNativeGlassBars() {
         let tabAppearance = UITabBarAppearance()
         tabAppearance.configureWithDefaultBackground()
-        tabAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
-        tabAppearance.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.16)
-        tabAppearance.shadowColor = UIColor.label.withAlphaComponent(0.08)
+        tabAppearance.backgroundEffect = UIBlurEffect(style: .systemChromeMaterial)
         UITabBar.appearance().standardAppearance = tabAppearance
         UITabBar.appearance().scrollEdgeAppearance = tabAppearance
 
         let navAppearance = UINavigationBarAppearance()
         navAppearance.configureWithDefaultBackground()
-        navAppearance.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
-        navAppearance.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.14)
-        navAppearance.shadowColor = UIColor.label.withAlphaComponent(0.06)
+        navAppearance.backgroundEffect = UIBlurEffect(style: .systemChromeMaterial)
         UINavigationBar.appearance().standardAppearance = navAppearance
         UINavigationBar.appearance().compactAppearance = navAppearance
     }

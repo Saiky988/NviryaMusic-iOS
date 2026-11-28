@@ -51,7 +51,6 @@ struct SearchView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(isSearchFocused || !query.isEmpty ? .inline : .large)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }
@@ -294,7 +293,7 @@ struct SearchView: View {
                                     ))
                                 }
                             } label: {
-                                AppleMusicCategoryCard(category: cat)
+                                NativeCategoryTile(title: cat.title)
                             }
                             .buttonStyle(.plain)
                         }
@@ -303,7 +302,7 @@ struct SearchView: View {
                 }
             }
             .padding(.top, 16)
-            .padding(.bottom, 24)
+            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -458,7 +457,7 @@ struct SearchView: View {
 
             if player.currentTrack != nil {
                 Color.clear
-                    .frame(height: 16)
+                    .frame(height: 80)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
@@ -540,7 +539,7 @@ struct SearchView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 16)
+                            .frame(height: 80)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }

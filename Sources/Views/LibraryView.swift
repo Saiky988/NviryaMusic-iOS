@@ -171,12 +171,11 @@ struct LibraryView: View {
                         .padding(.horizontal, 20)
                     }
                 }
-                .padding(.bottom, 24)
+                .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }
@@ -298,7 +297,7 @@ private struct SavedAlbumsView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, player.currentTrack != nil ? 86 : 24)
                 }
             }
         }
@@ -355,7 +354,7 @@ private struct LibraryArtistsView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 16)
+                            .frame(height: 80)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -402,7 +401,7 @@ private struct LocalArtistSongsView: View {
             }
             if player.currentTrack != nil {
                 Color.clear
-                    .frame(height: 16)
+                    .frame(height: 80)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
@@ -476,7 +475,7 @@ private struct TrackCollectionView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 16)
+                            .frame(height: 80)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -555,7 +554,7 @@ private struct PlaylistsListView: View {
 
                     if player.currentTrack != nil {
                         Color.clear
-                            .frame(height: 16)
+                            .frame(height: 80)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     }
@@ -656,7 +655,7 @@ struct PlaylistDetailView: View {
                     if player.currentTrack != nil {
                         Section {
                             Color.clear
-                                .frame(height: 16)
+                                .frame(height: 80)
                                 .listRowBackground(Color.clear)
                         }
                     }

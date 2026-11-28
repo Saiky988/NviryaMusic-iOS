@@ -62,7 +62,7 @@ struct MiniPlayerBar: View {
                         .fill(
                             colorScheme == .dark
                                 ? Color.white.opacity(0.06)
-                                : Color.white.opacity(0.32)
+                                : Color.white.opacity(0.42)
                         )
                 }
             )
@@ -71,7 +71,7 @@ struct MiniPlayerBar: View {
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.24 : 0.78),
+                                Color.white.opacity(colorScheme == .dark ? 0.24 : 0.85),
                                 Color.primary.opacity(0.08)
                             ],
                             startPoint: .top,
@@ -82,7 +82,6 @@ struct MiniPlayerBar: View {
             )
             .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 16, y: 6)
             .padding(.horizontal, 12)
-            .padding(.bottom, 6)
             .offset(y: min(0, dragOffset * 0.35))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .onTapGesture {
@@ -108,29 +107,5 @@ struct MiniPlayerBar: View {
             )
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-    }
-}
-
-/// Attaches the floating Liquid Glass MiniPlayerBar via `.safeAreaInset(edge: .bottom, spacing: 8)`
-/// so ScrollView/List content bleeds edge-to-edge behind both the MiniPlayerBar and translucent TabBar.
-struct MiniPlayerInsetModifier: ViewModifier {
-    @EnvironmentObject private var player: AudioPlayerManager
-    @EnvironmentObject private var keyboard: KeyboardObserver
-
-    func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 8) {
-                if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
-                    MiniPlayerBar()
-                }
-            }
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-    }
-}
-
-extension View {
-    func withMiniPlayerBar() -> some View {
-        modifier(MiniPlayerInsetModifier())
     }
 }
