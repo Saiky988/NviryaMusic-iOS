@@ -3,6 +3,7 @@ import AVKit
 import Combine
 import MediaPlayer
 import SwiftUI
+import UIKit
 
 struct NowPlayingSheet: View {
     private enum PanelMode {
@@ -104,6 +105,7 @@ struct NowPlayingSheet: View {
                                 isPlaying: player.isPlaying,
                                 controlsVisible: lyricsControlsVisible,
                                 highlightMode: lyricsHighlightMode,
+                                availableWidth: max(220, screenGeo.size.width - 52),
                                 onSeek: { time in
                                     player.seek(to: time)
                                     scheduleLyricsControlsAutoHide()
@@ -222,25 +224,70 @@ struct NowPlayingSheet: View {
     // MARK: - Full-Bleed Edge-to-Edge Artwork Hero
 
     private func fullBleedArtworkHero(in screenGeo: GeometryProxy) -> some View {
-        let heroHeight = screenGeo.size.height * 0.56
-        return ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
-            .frame(width: screenGeo.size.width, height: heroHeight)
-            .clipped()
-            .scaleEffect(player.isPlaying ? 1.02 : 0.98)
-            .offset(x: horizontalSwipeOffset * 0.35)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0.0),
-                        .init(color: .black, location: 0.68),
-                        .init(color: .black.opacity(0.6), location: 0.84),
-                        .init(color: .clear, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+        let heroHeight = screenGeo.size.height * 0.62
+        let heroWidth = screenGeo.size.width
+        let artScale: CGFloat = player.isPlaying ? 1.03 : 1.0
+
+        return ZStack(alignment: .top) {
+            // Layer 1: Progressive blur bridge melting the lower photo into the ambient backdrop
+            ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
+                .frame(width: heroWidth, height: heroHeight)
+                .scaleEffect(artScale * 1.06)
+                .blur(radius: 22)
+                .frame(width: heroWidth, height: heroHeight)
+                .clipped()
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.36),
+                            .init(color: .black.opacity(0.85), location: 0.64),
+                            .init(color: .black.opacity(0.42), location: 0.84),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
+
+            // Layer 2: Crisp edge-to-edge hero artwork with smooth S-curve feather mask
+            ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
+                .frame(width: heroWidth, height: heroHeight)
+                .scaleEffect(artScale)
+                .frame(width: heroWidth, height: heroHeight)
+                .clipped()
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0.0),
+                            .init(color: .black, location: 0.44),
+                            .init(color: .black.opacity(0.84), location: 0.56),
+                            .init(color: .black.opacity(0.50), location: 0.68),
+                            .init(color: .black.opacity(0.18), location: 0.80),
+                            .init(color: .black.opacity(0.04), location: 0.91),
+                            .init(color: .clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+            // Layer 3: Subtle top scrim for status bar legibility on bright covers
+            LinearGradient(
+                stops: [
+                    .init(color: Color.black.opacity(0.20), location: 0.0),
+                    .init(color: Color.clear, location: 0.16)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            .animation(.spring(response: 0.52, dampingFraction: 0.8), value: player.isPlaying)
+            .frame(width: heroWidth, height: heroHeight)
+            .allowsHitTesting(false)
+        }
+        .frame(width: heroWidth, height: heroHeight)
+        .clipped()
+        .offset(x: horizontalSwipeOffset * 0.35)
+        .animation(.spring(response: 0.56, dampingFraction: 0.84), value: player.isPlaying)
     }
 
     private var fullBleedMetadataSpacer: some View {
@@ -970,6 +1017,40 @@ private struct AppleMusicVolumeBar: View {
 
 // MARK: - Liquid Water-Sweep Word-by-Word & Per-Visual-Line Cascading Spring Lyrics
 
+private enum LyricRowLayout {
+    static let fontSize: CGFloat = 28
+    static let wordSpacing: CGFloat = 7
+    private static let uiFont = UIFont.systemFont(ofSize: fontSize, weight: .bold)
+
+    /// Measures exact rendered word widths against the available container width so a word
+    /// NEVER splits mid-word across lines and every visual row has accurate cascading timing.
+    static func visualRows(for text: String, maxWidth: CGFloat) -> [[String]] {
+        let tokens = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        guard !tokens.isEmpty else { return [[text]] }
+        let safeWidth = max(140, maxWidth - 10)
+        var rows: [[String]] = []
+        var currentRow: [String] = []
+        var currentWidth: CGFloat = 0
+
+        for word in tokens {
+            let wordWidth = ceil((word as NSString).size(withAttributes: [.font: uiFont]).width) + 2
+            let needed = currentRow.isEmpty ? wordWidth : (currentWidth + wordSpacing + wordWidth)
+            if currentRow.isEmpty || needed <= safeWidth {
+                currentRow.append(word)
+                currentWidth = needed
+            } else {
+                rows.append(currentRow)
+                currentRow = [word]
+                currentWidth = wordWidth
+            }
+        }
+        if !currentRow.isEmpty {
+            rows.append(currentRow)
+        }
+        return rows
+    }
+}
+
 private struct SyncedLyricsPanel: View {
     @ObservedObject var progress: PlaybackProgressStore
     let lyrics: LyricsResult?
@@ -977,6 +1058,7 @@ private struct SyncedLyricsPanel: View {
     let isPlaying: Bool
     let controlsVisible: Bool
     let highlightMode: LyricsHighlightMode
+    let availableWidth: CGFloat
     let onSeek: (TimeInterval) -> Void
     let onUserInteraction: () -> Void
 
@@ -996,7 +1078,7 @@ private struct SyncedLyricsPanel: View {
             } else if let lyrics, !lyrics.lines.isEmpty {
                 let useWordSweep: Bool = {
                     switch highlightMode {
-                    case .auto: return true // Liquid sweep uses exact word timestamps when present, smooth water-sweep otherwise
+                    case .auto: return true
                     case .wordByWord: return true
                     case .lineByLine: return false
                     }
@@ -1017,6 +1099,7 @@ private struct SyncedLyricsPanel: View {
                             ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                                 let activeIdx = progress.activeLyricIndex
                                 let isActive = lyrics.isSynced && activeIdx == index
+                                let isPast = lyrics.isSynced && (activeIdx.map { index < $0 } ?? false)
                                 let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
                                 let nextTime: TimeInterval = {
                                     if index + 1 < lyrics.lines.count {
@@ -1040,8 +1123,10 @@ private struct SyncedLyricsPanel: View {
                                         activeIndex: activeIdx,
                                         isSynced: lyrics.isSynced,
                                         isActive: isActive,
+                                        isPast: isPast,
                                         distance: distance,
                                         useWordSweep: useWordSweep,
+                                        availableWidth: availableWidth,
                                         reduceMotion: reduceMotion
                                     )
                                 }
@@ -1078,7 +1163,7 @@ private struct SyncedLyricsPanel: View {
                     )
                     .onChange(of: progress.activeLyricIndex) { newIndex in
                         guard let newIndex else { return }
-                        withAnimation(.spring(response: 0.68, dampingFraction: 0.82)) {
+                        withAnimation(.spring(response: 0.92, dampingFraction: 0.74)) {
                             proxy.scrollTo(newIndex, anchor: UnitPoint(x: 0.5, y: 0.25))
                         }
                     }
@@ -1108,8 +1193,8 @@ private struct SyncedLyricsPanel: View {
     }
 }
 
-/// Renders each wrapped visual row of a lyric stanza independently so every visual line
-/// cascades with staggered spring physics, smooth blur/opacity transition, and liquid water-sweep words.
+/// Renders each measured visual row of a lyric stanza independently so every visual line
+/// cascades with smooth elastic spring delay, zero mid-word breaks, and seamless fade-out.
 private struct CascadingLyricBlock: View {
     let line: LyricLine
     let lineStart: TimeInterval
@@ -1118,158 +1203,206 @@ private struct CascadingLyricBlock: View {
     let activeIndex: Int?
     let isSynced: Bool
     let isActive: Bool
+    let isPast: Bool
     let distance: Int
     let useWordSweep: Bool
+    let availableWidth: CGFloat
     let reduceMotion: Bool
 
     var body: some View {
-        let rows = line.visualRows(maxCharsPerRow: 22)
-        let totalWords = max(1, rows.reduce(0) { $0 + $1.split(separator: " ").count })
+        let rows = LyricRowLayout.visualRows(for: line.text, maxWidth: availableWidth)
+        let allWords = rows.flatMap { $0 }
+        let wordRanges = Self.computeWordRanges(
+            words: allWords,
+            timedWords: line.words,
+            lineStart: lineStart,
+            lineEnd: lineEnd
+        )
+
         let baseOpacity: Double = {
             if !isSynced { return 0.88 }
             if isActive { return 1.0 }
             switch distance {
-            case 1: return 0.42
-            case 2: return 0.27
-            default: return 0.17
+            case 1: return 0.40
+            case 2: return 0.26
+            default: return 0.16
             }
         }()
         let targetBlur: CGFloat = {
             if !isSynced || isActive { return 0 }
             switch distance {
-            case 1: return 0.8
-            case 2: return 1.6
-            default: return 2.3
+            case 1: return 0.85
+            case 2: return 1.65
+            default: return 2.35
             }
         }()
-        let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.04, 0.20)
+        let blockDelay = reduceMotion ? 0 : min(Double(distance) * 0.06, 0.34)
+        // Keep LiquidWordRow mounted for distance <= 1 so the just-finished line fades out smoothly
+        // instead of swapping view identity and snapping abruptly to gray.
+        let keepWordRowMounted = isSynced && useWordSweep && distance <= 1
 
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, rowText in
-                let rowDelay = blockDelay + (reduceMotion ? 0 : Double(rowIdx) * 0.045)
-                let priorWords = rows.prefix(rowIdx).reduce(0) { $0 + $1.split(separator: " ").count }
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIdx, rowWords in
+                let rowDelay = blockDelay + (reduceMotion ? 0 : Double(rowIdx) * 0.07)
+                let priorWords = rows.prefix(rowIdx).reduce(0) { $0 + $1.count }
 
                 Group {
-                    if isActive && useWordSweep {
+                    if keepWordRowMounted {
                         LiquidWordRow(
-                            rowText: rowText,
+                            rowWords: rowWords,
                             priorWordIndex: priorWords,
-                            totalWords: totalWords,
-                            timedWords: line.words,
-                            lineStart: lineStart,
-                            lineEnd: lineEnd,
+                            wordRanges: wordRanges,
                             currentTime: currentTime,
+                            isActive: isActive,
+                            isPast: isPast,
+                            baseOpacity: isActive ? 0.34 : baseOpacity,
                             reduceMotion: reduceMotion
                         )
                     } else {
-                        Text(rowText)
-                            .font(.system(size: 29, weight: .bold))
+                        Text(rowWords.joined(separator: " "))
+                            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
                             .foregroundStyle(Color.white.opacity(baseOpacity))
                             .shadow(
-                                color: isActive ? Color.white.opacity(0.32) : Color.clear,
-                                radius: isActive ? 10 : 0
+                                color: isActive ? Color.white.opacity(0.28) : Color.clear,
+                                radius: isActive ? 9 : 0
                             )
+                            .animation(.easeOut(duration: 0.48), value: isActive)
                     }
                 }
                 .blur(radius: targetBlur)
-                .scaleEffect(isActive ? 1.02 : 0.985, anchor: .leading)
-                .offset(y: isActive ? -2.0 : 2.0)
+                .scaleEffect(isActive ? 1.012 : 0.99, anchor: .leading)
+                .offset(y: isActive ? -0.8 : 0.8)
                 .animation(
-                    .spring(response: 0.58, dampingFraction: 0.76).delay(rowDelay),
+                    .spring(response: 0.80, dampingFraction: 0.70).delay(rowDelay),
                     value: activeIndex
                 )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// Computes even, character-weighted [start, end] time intervals for every word so the sweep
+    /// glides at a uniform visual speed and finishes cleanly before the next line starts.
+    private static func computeWordRanges(
+        words: [String],
+        timedWords: [LyricWord]?,
+        lineStart: TimeInterval,
+        lineEnd: TimeInterval
+    ) -> [(start: TimeInterval, end: TimeInterval)] {
+        guard !words.isEmpty else { return [] }
+        let rawSpan = max(0.55, lineEnd - lineStart)
+        let completionLead = min(0.32, rawSpan * 0.14)
+        let effectiveEnd = lineStart + max(0.35, rawSpan - completionLead)
+
+        if let timed = timedWords, timed.count == words.count {
+            return (0..<words.count).map { idx in
+                let start = timed[idx].time
+                let rawEnd: TimeInterval = (idx + 1 < timed.count) ? timed[idx + 1].time : effectiveEnd
+                let end = max(start + 0.10, min(rawEnd, effectiveEnd))
+                return (start, end)
+            }
+        }
+
+        let weights = words.map { Double(max($0.count, 2)) + 1.4 }
+        let totalWeight = max(1.0, weights.reduce(0, +))
+        let sweepSpan = max(0.35, effectiveEnd - lineStart)
+
+        var cursor = lineStart
+        return weights.map { w in
+            let dur = sweepSpan * (w / totalWeight)
+            let start = cursor
+            let end = cursor + max(0.08, dur)
+            cursor = end
+            return (start, end)
+        }
+    }
 }
 
-/// Renders one visual row of the active lyric line with liquid horizontal water-sweep glow
-/// and a subtle -2pt upward float lift as each word illuminates.
+/// Renders one measured visual row with uniform left-to-right liquid sweep and smooth fade-out
+/// when transitioning to the next line.
 private struct LiquidWordRow: View {
-    let rowText: String
+    let rowWords: [String]
     let priorWordIndex: Int
-    let totalWords: Int
-    let timedWords: [LyricWord]?
-    let lineStart: TimeInterval
-    let lineEnd: TimeInterval
+    let wordRanges: [(start: TimeInterval, end: TimeInterval)]
     let currentTime: TimeInterval
+    let isActive: Bool
+    let isPast: Bool
+    let baseOpacity: Double
     let reduceMotion: Bool
 
     var body: some View {
-        let words = rowText.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        let span = max(0.7, lineEnd - lineStart)
-
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            ForEach(Array(words.enumerated()), id: \.offset) { localIdx, word in
+        HStack(alignment: .firstTextBaseline, spacing: LyricRowLayout.wordSpacing) {
+            ForEach(Array(rowWords.enumerated()), id: \.offset) { localIdx, word in
                 let globalIdx = priorWordIndex + localIdx
-                let progress = wordProgress(
-                    globalIdx: globalIdx,
-                    totalWords: totalWords,
-                    span: span
-                )
+                let progress = wordProgress(at: globalIdx)
                 LiquidWordToken(
                     word: word,
                     progress: progress,
+                    isActive: isActive,
+                    baseOpacity: baseOpacity,
                     reduceMotion: reduceMotion
                 )
             }
         }
     }
 
-    private func wordProgress(globalIdx: Int, totalWords: Int, span: TimeInterval) -> Double {
-        if let timed = timedWords, timed.indices.contains(globalIdx) {
-            let start = timed[globalIdx].time
-            let end: TimeInterval = (globalIdx + 1 < timed.count) ? timed[globalIdx + 1].time : lineEnd
-            let wSpan = max(0.18, end - start)
-            return min(max((currentTime - start) / wSpan, 0), 1)
-        }
-        // Smooth proportional water-sweep timing across the active line
-        let fractionStart = Double(globalIdx) / Double(max(1, totalWords))
-        let fractionEnd = Double(globalIdx + 1) / Double(max(1, totalWords))
-        let start = lineStart + span * fractionStart
-        let end = lineStart + span * fractionEnd
-        let wSpan = max(0.18, end - start)
-        return min(max((currentTime - start) / wSpan, 0), 1)
+    private func wordProgress(at globalIdx: Int) -> Double {
+        if isPast { return 1.0 }
+        guard isActive, wordRanges.indices.contains(globalIdx) else { return 0.0 }
+        let range = wordRanges[globalIdx]
+        let span = max(0.08, range.end - range.start)
+        return min(max((currentTime - range.start) / span, 0), 1)
     }
 }
 
 private struct LiquidWordToken: View {
     let word: String
     let progress: Double
+    let isActive: Bool
+    let baseOpacity: Double
     let reduceMotion: Bool
 
     var body: some View {
+        let p = min(max(progress, 0), 1)
         let softEdge = 0.24
-        let lead = min(1.0, progress * (1.0 + softEdge))
-        let trail = max(0.0, lead - softEdge)
-        let lift: CGFloat = reduceMotion ? 0 : CGFloat(-2.0 * progress)
+        // Band travels cleanly from [-softEdge, 0] (0% lit) to [1, 1 + softEdge] (100% solid white)
+        let trail = p * (1.0 + softEdge) - softEdge
+        let lead = trail + softEdge
+        // Subtle 0.7pt upward float (within 0.25-1pt range) only while active
+        let lift: CGFloat = (reduceMotion || !isActive) ? 0 : CGFloat(-0.7 * p)
 
         Text(word)
-            .font(.system(size: 29, weight: .bold))
-            .foregroundStyle(Color.white.opacity(0.36))
+            .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .foregroundStyle(Color.white.opacity(baseOpacity))
             .overlay(
                 Text(word)
-                    .font(.system(size: 29, weight: .bold))
+                    .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(Color.white)
                     .mask(
-                        GeometryReader { geo in
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .white, location: max(0, trail)),
-                                    .init(color: .white.opacity(0.55), location: max(0, min(1, (trail + lead) * 0.5))),
-                                    .init(color: .clear, location: min(1, lead))
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                            .frame(width: geo.size.width, height: geo.size.height)
-                        }
+                        LinearGradient(
+                            stops: [
+                                .init(color: .white, location: 0.0),
+                                .init(color: .white.opacity(0.55), location: 0.5),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: UnitPoint(x: trail, y: 0.5),
+                            endPoint: UnitPoint(x: lead, y: 0.5)
+                        )
                     )
+                    .opacity(isActive ? 1.0 : 0.0)
+                    .animation(.easeOut(duration: 0.52), value: isActive)
             )
-            .shadow(color: Color.white.opacity(0.34 * progress), radius: 8 * progress)
+            .shadow(
+                color: Color.white.opacity(isActive ? (0.28 * p) : 0.0),
+                radius: isActive ? (7 * p) : 0
+            )
             .offset(y: lift)
-            .animation(.easeOut(duration: 0.18), value: progress)
+            .animation(.linear(duration: 0.05), value: p)
+            .animation(.easeOut(duration: 0.36), value: isActive)
     }
 }
 

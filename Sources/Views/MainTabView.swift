@@ -8,8 +8,16 @@ struct MainTabView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            // Native system background normally (no top/bottom black bars in Light Mode);
+            // fades to black only while NowPlayingSheet is open for the recessed card backdrop.
+            Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
+
+            if player.isShowingNowPlaying {
+                Color.black
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
 
             ZStack(alignment: .bottom) {
                 TabView(selection: $selectedTab) {
@@ -38,6 +46,7 @@ struct MainTabView: View {
                         .padding(.bottom, 58)
                 }
             }
+            .ignoresSafeArea()
             .clipShape(RoundedRectangle(
                 cornerRadius: player.isShowingNowPlaying ? max(0, 22 * (1 - nowPlayingDragProgress)) : 0,
                 style: .continuous
