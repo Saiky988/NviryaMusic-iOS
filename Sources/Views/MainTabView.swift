@@ -1,14 +1,15 @@
 import SwiftUI
 
 struct MainTabView: View {
-    @Binding var selectedThemeRaw: String
     @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
 
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
-                HomeView(selectedThemeRaw: $selectedThemeRaw)
+                HomeView()
                     .tabItem {
                         Label("Home", systemImage: "house.fill")
                     }
@@ -20,19 +21,27 @@ struct MainTabView: View {
                     }
                     .tag(1)
 
-                LibraryView(selectedThemeRaw: $selectedThemeRaw)
+                LibraryView()
                     .tabItem {
                         Label("Library", systemImage: "music.note.list")
                     }
                     .tag(2)
-            }
 
-            if player.currentTrack != nil {
+                SettingsView()
+                    .tabItem {
+                        Label("Settings", systemImage: "slider.horizontal.3")
+                    }
+                    .tag(3)
+            }
+            .tint(settings.accentTint.color)
+
+            if player.currentTrack != nil && !keyboard.isVisible {
                 MiniPlayerBar()
-                    .padding(.bottom, 50)
+                    .padding(.bottom, 52)
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: player.currentTrack?.id)
+        .animation(.easeOut(duration: 0.22), value: keyboard.isVisible)
         .sheet(isPresented: $player.isShowingNowPlaying) {
             NowPlayingSheet()
                 .presentationDragIndicator(.visible)

@@ -2,27 +2,28 @@ import SwiftUI
 
 @main
 struct MochyMusicApp: App {
-    @StateObject private var library = LibraryStore()
+    @StateObject private var settings: AppSettings
+    @StateObject private var library: LibraryStore
     @StateObject private var player: AudioPlayerManager
-    @AppStorage("mochy_app_theme") private var themeRaw: String = AppTheme.system.rawValue
+    @StateObject private var keyboard = KeyboardObserver()
 
     init() {
+        let appSettings = AppSettings()
         let store = LibraryStore()
+        _settings = StateObject(wrappedValue: appSettings)
         _library = StateObject(wrappedValue: store)
-        _player = StateObject(wrappedValue: AudioPlayerManager(library: store))
-    }
-
-    private var selectedTheme: AppTheme {
-        AppTheme(rawValue: themeRaw) ?? .system
+        _player = StateObject(wrappedValue: AudioPlayerManager(library: store, settings: appSettings))
     }
 
     var body: some Scene {
         WindowGroup {
-            MainTabView(selectedThemeRaw: $themeRaw)
+            MainTabView()
+                .environmentObject(settings)
                 .environmentObject(library)
                 .environmentObject(player)
-                .preferredColorScheme(selectedTheme.colorScheme)
-                .tint(Color(red: 0.98, green: 0.18, blue: 0.28))
+                .environmentObject(keyboard)
+                .preferredColorScheme(settings.theme.colorScheme)
+                .tint(settings.accentTint.color)
         }
     }
 }

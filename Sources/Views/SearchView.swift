@@ -38,36 +38,51 @@ struct SearchView: View {
 
                         if player.currentTrack != nil {
                             Color.clear
-                                .frame(height: 76)
+                                .frame(height: 92)
                                 .listRowSeparator(.hidden)
                                 .listRowBackground(Color.clear)
                         }
                     }
                     .listStyle(.plain)
                 } else if !suggestions.isEmpty {
-                    List {
-                        Section("Suggestions") {
-                            ForEach(suggestions, id: \.self) { item in
-                                Button {
-                                    query = item
-                                    performSearch(item)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "magnifyingglass")
-                                            .foregroundStyle(.secondary)
-                                        Text(item)
-                                            .foregroundStyle(.primary)
-                                        Spacer()
-                                        Image(systemName: "arrow.up.left")
-                                            .font(.caption)
-                                            .foregroundStyle(.tertiary)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Suggestions")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(.uppercase)
+                                .padding(.horizontal, 16)
+
+                            VStack(spacing: 8) {
+                                ForEach(suggestions, id: \.self) { item in
+                                    Button {
+                                        Haptics.light()
+                                        query = item
+                                        performSearch(item)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "magnifyingglass")
+                                                .foregroundStyle(.secondary)
+                                            Text(item)
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Image(systemName: "arrow.up.left")
+                                                .font(.caption)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 12)
+                                        .liquidGlassCard(cornerRadius: 14, ultraThin: true)
                                     }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
+                            .padding(.horizontal, 16)
                         }
+                        .padding(.top, 10)
+                        .padding(.bottom, player.currentTrack != nil ? 104 : 24)
                     }
-                    .listStyle(.plain)
                 } else if let errorMessage {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.triangle")
@@ -131,6 +146,7 @@ struct SearchView: View {
                 Section("Recent Searches") {
                     ForEach(library.recentSearches, id: \.self) { recent in
                         Button {
+                            Haptics.light()
                             query = recent
                             performSearch(recent)
                         } label: {
@@ -150,6 +166,14 @@ struct SearchView: View {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
+                    }
+                }
+
+                if player.currentTrack != nil {
+                    Section {
+                        Color.clear
+                            .frame(height: 84)
+                            .listRowBackground(Color.clear)
                     }
                 }
             }

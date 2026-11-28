@@ -167,6 +167,8 @@ actor InnerTubeService {
     private let searchCache = NSCache<NSString, CachedTracksBox>()
     private var visitorDataByClient: [String: String] = [:]
     private var sharedVisitorData: String?
+    private var cachedStreamEntries: Int = 0
+    private var cachedSearchEntries: Int = 0
 
     private static let filterSong = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
 
@@ -183,9 +185,18 @@ actor InnerTubeService {
         self.searchCache.countLimit = 40
     }
 
+    func cacheMetricsBytes() -> Int {
+        let urlCacheBytes = (session.configuration.urlCache?.currentDiskUsage ?? 0)
+            + (session.configuration.urlCache?.currentMemoryUsage ?? 0)
+        return urlCacheBytes + (cachedStreamEntries * 1_536) + (cachedSearchEntries * 8_192)
+    }
+
     func clearCaches() {
         streamCache.removeAllObjects()
         searchCache.removeAllObjects()
+        session.configuration.urlCache?.removeAllCachedResponses()
+        cachedStreamEntries = 0
+        cachedSearchEntries = 0
     }
 
     // MARK: - Home / Explore
@@ -247,6 +258,7 @@ actor InnerTubeService {
         let tracks = extractSearchTracks(from: root)
         if !tracks.isEmpty {
             searchCache.setObject(CachedTracksBox(tracks), forKey: cacheKey)
+            cachedSearchEntries = min(cachedSearchEntries + 1, 40)
         }
         return tracks
     }
@@ -307,10 +319,14 @@ actor InnerTubeService {
         return tracks
     }
 
-    // MARK: - Stream Resolution (with 403 Refresh Support)
+    // MARK: - Stream Resolution (Quality-Aware + 403 Refresh)
 
-    func resolveStream(videoId: String, forceRefresh: Bool = false) async throws -> StreamInfo {
-        let cacheKey = videoId as NSString
+    func resolveStream(
+        videoId: String,
+        quality: AudioQuality = .high,
+        forceRefresh: Bool = false
+    ) async throws -> StreamInfo {
+        let cacheKey = "\(videoId)_\(quality.rawValue)" as NSString
         if !forceRefresh,
            let cached = streamCache.object(forKey: cacheKey),
            cached.info.expiresAt > Date().addingTimeInterval(60) {
@@ -348,8 +364,9 @@ actor InnerTubeService {
                     continue
                 }
 
-                if let info = extractAudioStream(from: root, clientName: client.clientName) {
+                if let info = extractAudioStream(from: root, clientName: client.clientName, quality: quality) {
                     streamCache.setObject(CachedStreamBox(info), forKey: cacheKey)
+                    cachedStreamEntries = min(cachedStreamEntries + 1, 60)
                     return info
                 }
             } catch {
@@ -465,7 +482,11 @@ actor InnerTubeService {
 
     // MARK: - Stream Extraction
 
-    private func extractAudioStream(from root: [String: Any], clientName: String) -> StreamInfo? {
+    private func extractAudioStream(
+        from root: [String: Any],
+        clientName: String,
+        quality: AudioQuality
+    ) -> StreamInfo? {
         guard let streamingData = root["streamingData"] as? [String: Any] else { return nil }
         let expiresIn = Double((streamingData["expiresInSeconds"] as? String) ?? "") ?? 18000
         let expiresAt = Date().addingTimeInterval(min(expiresIn, 18000))
@@ -476,17 +497,27 @@ actor InnerTubeService {
         let adaptive = (streamingData["adaptiveFormats"] as? [[String: Any]]) ?? []
         let muxed = (streamingData["formats"] as? [[String: Any]]) ?? []
 
-        // AVPlayer natively plays AAC in MP4 container (audio/mp4, itags 141/140/139)
-        let audioMP4 = adaptive
-            .filter { format in
-                guard let urlStr = format["url"] as? String, !urlStr.isEmpty,
-                      let mime = format["mimeType"] as? String else { return false }
-                let lower = mime.lowercased()
-                return lower.contains("audio/mp4") || (lower.contains("audio/") && lower.contains("mp4a"))
-            }
-            .sorted { ($0["bitrate"] as? Int ?? 0) > ($1["bitrate"] as? Int ?? 0) }
+        let audioMP4 = adaptive.filter { format in
+            guard let urlStr = format["url"] as? String, !urlStr.isEmpty,
+                  let mime = format["mimeType"] as? String else { return false }
+            let lower = mime.lowercased()
+            return lower.contains("audio/mp4") || (lower.contains("audio/") && lower.contains("mp4a"))
+        }
 
-        if let best = audioMP4.first,
+        let selectedAudio: [String: Any]?
+        switch quality {
+        case .high:
+            selectedAudio = audioMP4.max { ($0["bitrate"] as? Int ?? 0) < ($1["bitrate"] as? Int ?? 0) }
+        case .balanced:
+            let target = quality.targetBitrate
+            selectedAudio = audioMP4.min {
+                abs(($0["bitrate"] as? Int ?? 0) - target) < abs(($1["bitrate"] as? Int ?? 0) - target)
+            }
+        case .dataSaver:
+            selectedAudio = audioMP4.min { ($0["bitrate"] as? Int ?? Int.max) < ($1["bitrate"] as? Int ?? Int.max) }
+        }
+
+        if let best = selectedAudio,
            let urlStr = best["url"] as? String,
            let url = URL(string: urlStr) {
             return StreamInfo(

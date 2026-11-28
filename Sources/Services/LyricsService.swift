@@ -45,8 +45,12 @@ actor LyricsService {
         cache.removeAllObjects()
     }
 
-    func fetchLyrics(for track: Track) async -> LyricsResult? {
-        let cacheKey = track.id as NSString
+    func fetchLyrics(
+        for track: Track,
+        providers: [LyricsProvider] = LyricsProvider.allCases
+    ) async -> LyricsResult? {
+        let providerKey = providers.map(\.rawValue).joined(separator: ",")
+        let cacheKey = "\(track.id)_\(providerKey)" as NSString
         if let cached = cache.object(forKey: cacheKey) {
             return cached.result
         }
@@ -55,28 +59,27 @@ actor LyricsService {
         let cleanedArtist = Self.cleanArtist(track.artist)
         let duration = track.durationSeconds ?? -1
 
-        // 1. LrcLib
-        if let lrcLibResult = await fetchFromLrcLib(
-            title: cleanedTitle,
-            rawTitle: track.title,
-            artist: cleanedArtist,
-            album: track.album,
-            duration: duration
-        ) {
-            cache.setObject(CachedLyricsBox(lrcLibResult), forKey: cacheKey)
-            return lrcLibResult
-        }
+        for provider in providers {
+            let result: LyricsResult?
+            switch provider {
+            case .lrcLib:
+                result = await fetchFromLrcLib(
+                    title: cleanedTitle,
+                    rawTitle: track.title,
+                    artist: cleanedArtist,
+                    album: track.album,
+                    duration: duration
+                )
+            case .simpMusic:
+                result = await fetchFromSimpMusic(videoId: track.id, duration: duration)
+            case .musixmatch:
+                result = await fetchFromMusixmatch(title: cleanedTitle, artist: cleanedArtist, duration: duration)
+            }
 
-        // 2. SimpMusic
-        if let simpResult = await fetchFromSimpMusic(videoId: track.id, duration: duration) {
-            cache.setObject(CachedLyricsBox(simpResult), forKey: cacheKey)
-            return simpResult
-        }
-
-        // 3. Musixmatch
-        if let mxmResult = await fetchFromMusixmatch(title: cleanedTitle, artist: cleanedArtist, duration: duration) {
-            cache.setObject(CachedLyricsBox(mxmResult), forKey: cacheKey)
-            return mxmResult
+            if let result {
+                cache.setObject(CachedLyricsBox(result), forKey: cacheKey)
+                return result
+            }
         }
 
         return nil
@@ -266,7 +269,6 @@ actor LyricsService {
             return nil
         }
 
-        // Try synced subtitles first
         if let subBody = await callMusixmatch(
             method: "track.subtitle.get",
             params: [
@@ -283,7 +285,6 @@ actor LyricsService {
             }
         }
 
-        // Fallback to plain lyrics
         if let lyricsBody = await callMusixmatch(
             method: "track.lyrics.get",
             params: ["track_id": "\(trackId)"]

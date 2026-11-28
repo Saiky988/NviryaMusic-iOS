@@ -11,12 +11,20 @@ final class ImageCache {
         return c
     }()
 
-    private let session: URLSession = {
+    private let urlCache = URLCache(
+        memoryCapacity: 15 * 1024 * 1024,
+        diskCapacity: 60 * 1024 * 1024
+    )
+
+    private lazy var session: URLSession = {
         let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 15 * 1024 * 1024, diskCapacity: 60 * 1024 * 1024)
+        config.urlCache = urlCache
         config.timeoutIntervalForRequest = 15
         return URLSession(configuration: config)
     }()
+
+    private var trackedMemoryBytes: Int = 0
+    private let lock = NSLock()
 
     func cachedImage(for url: URL) -> UIImage? {
         cache.object(forKey: url.absoluteString as NSString)
@@ -35,11 +43,32 @@ final class ImageCache {
         }
         let cost = data.count
         cache.setObject(image, forKey: key, cost: cost)
+        lock.lock()
+        trackedMemoryBytes = min(trackedMemoryBytes + cost, 40 * 1024 * 1024)
+        lock.unlock()
         return image
+    }
+
+    var diskUsageBytes: Int {
+        urlCache.currentDiskUsage
+    }
+
+    var memoryUsageBytes: Int {
+        lock.lock()
+        let mem = trackedMemoryBytes + urlCache.currentMemoryUsage
+        lock.unlock()
+        return mem
+    }
+
+    var totalUsageBytes: Int {
+        diskUsageBytes + memoryUsageBytes
     }
 
     func clear() {
         cache.removeAllObjects()
-        session.configuration.urlCache?.removeAllCachedResponses()
+        urlCache.removeAllCachedResponses()
+        lock.lock()
+        trackedMemoryBytes = 0
+        lock.unlock()
     }
 }

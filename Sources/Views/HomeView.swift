@@ -1,9 +1,9 @@
 import SwiftUI
 
 struct HomeView: View {
-    @Binding var selectedThemeRaw: String
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var settings: AppSettings
 
     @State private var sections: [HomeSection] = []
     @State private var isLoading: Bool = false
@@ -42,9 +42,11 @@ struct HomeView: View {
                             }
                             .buttonStyle(.borderedProminent)
                         }
+                        .padding(24)
                         .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 28)
-                        .padding(.top, 70)
+                        .liquidGlassCard(cornerRadius: 20)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 40)
                     } else {
                         ForEach(sections) { section in
                             sectionView(section)
@@ -52,24 +54,10 @@ struct HomeView: View {
                     }
                 }
                 .padding(.top, 8)
-                .padding(.bottom, player.currentTrack != nil ? 92 : 24)
+                .padding(.bottom, player.currentTrack != nil ? 108 : 28)
             }
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Explore")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Picker("Appearance", selection: $selectedThemeRaw) {
-                            ForEach(AppTheme.allCases) { theme in
-                                Text(theme.label).tag(theme.rawValue)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "circle.lefthalf.filled")
-                    }
-                    .accessibilityLabel("Appearance")
-                }
-            }
             .refreshable {
                 await loadHome(force: true)
             }
@@ -120,41 +108,56 @@ struct HomeView: View {
                         TrackRowView(track: track) {
                             player.play(track: track, inQueue: section.tracks)
                         }
-                        .padding(.horizontal, 16)
                     }
                 }
+                .padding(14)
+                .liquidGlassCard(cornerRadius: 18)
+                .padding(.horizontal, 16)
             }
         }
     }
 
     private func trackCard(track: Track, queue: [Track]) -> some View {
-        Button {
+        let isCurrent = player.currentTrack?.id == track.id
+        return Button {
             player.play(track: track, inQueue: queue)
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomTrailing) {
-                    ArtworkImageView(url: track.highResArtworkURL, size: 150, cornerRadius: 12)
-                        .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                    ArtworkImageView(url: track.highResArtworkURL, size: 148, cornerRadius: 12)
+                        .shadow(color: .black.opacity(0.14), radius: 7, y: 3)
 
-                    if player.currentTrack?.id == track.id {
-                        Image(systemName: player.isPlaying ? "waveform.circle.fill" : "pause.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.white, Color.accentColor)
-                            .padding(8)
+                    if isCurrent {
+                        ZStack {
+                            Circle()
+                                .fill(settings.accentTint.color)
+                                .frame(width: 30, height: 30)
+                            LiveEqualizerView(
+                                isPlaying: player.isPlaying,
+                                color: .white,
+                                barWidth: 2.2,
+                                maxHeight: 12
+                            )
+                        }
+                        .padding(8)
                     }
                 }
 
-                Text(track.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isCurrent ? settings.accentTint.color : .primary)
+                        .lineLimit(1)
 
-                Text(track.artist)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    Text(track.artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            .frame(width: 150, alignment: .leading)
+            .padding(10)
+            .frame(width: 168, alignment: .leading)
+            .liquidGlassCard(cornerRadius: 16, ultraThin: true)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -171,12 +174,28 @@ struct HomeView: View {
             }
 
             Button {
+                Haptics.medium()
                 library.toggleFavorite(track)
             } label: {
                 Label(
                     library.isFavorite(track) ? "Remove from Favorites" : "Favorite",
                     systemImage: library.isFavorite(track) ? "heart.slash" : "heart"
                 )
+            }
+
+            if !library.playlists.isEmpty {
+                Menu {
+                    ForEach(library.playlists) { playlist in
+                        Button {
+                            Haptics.light()
+                            library.addTrack(track, toPlaylist: playlist.id)
+                        } label: {
+                            Label(playlist.name, systemImage: "music.note.list")
+                        }
+                    }
+                } label: {
+                    Label("Add to Playlist", systemImage: "plus.square.on.square")
+                }
             }
         }
     }

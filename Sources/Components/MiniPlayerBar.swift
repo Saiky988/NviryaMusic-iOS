@@ -2,6 +2,9 @@ import SwiftUI
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var settings: AppSettings
+
+    @State private var dragOffset: CGFloat = 0
 
     private var progress: Double {
         guard player.duration > 0 else { return 0 }
@@ -12,8 +15,16 @@ struct MiniPlayerBar: View {
         if let track = player.currentTrack {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    ArtworkImageView(url: track.highResArtworkURL, size: 42, cornerRadius: 7)
-                        .shadow(color: .black.opacity(0.14), radius: 4, y: 2)
+                    ZStack {
+                        ArtworkImageView(url: track.highResArtworkURL, size: 42, cornerRadius: 9)
+                            .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
+                        if player.isPlaying {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(Color.black.opacity(0.28))
+                                .frame(width: 42, height: 42)
+                            LiveEqualizerView(isPlaying: true, color: .white, barWidth: 2.5, maxHeight: 13)
+                        }
+                    }
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
@@ -26,8 +37,7 @@ struct MiniPlayerBar: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-
-                    Spacer(minLength: 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Button {
                         player.togglePlayPause()
@@ -41,7 +51,7 @@ struct MiniPlayerBar: View {
                                     .font(.title3)
                             }
                         }
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
                         .foregroundStyle(.primary)
                     }
                     .buttonStyle(.plain)
@@ -51,37 +61,54 @@ struct MiniPlayerBar: View {
                     } label: {
                         Image(systemName: "forward.fill")
                             .font(.body)
-                            .frame(width: 32, height: 34)
+                            .frame(width: 32, height: 36)
                             .foregroundStyle(.primary)
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Rectangle()
-                            .fill(Color.primary.opacity(0.1))
+                            .fill(Color.primary.opacity(0.08))
                         Rectangle()
-                            .fill(Color.accentColor)
+                            .fill(settings.accentTint.color)
                             .frame(width: geo.size.width * progress)
+                            .animation(.linear(duration: 0.2), value: progress)
                     }
                 }
-                .frame(height: 2)
+                .frame(height: 2.5)
             }
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
-            .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .liquidGlassCard(cornerRadius: 18, ultraThin: true)
+            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
+            .offset(y: min(0, dragOffset * 0.4))
             .contentShape(Rectangle())
             .onTapGesture {
+                Haptics.light()
                 player.isShowingNowPlaying = true
             }
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        if value.translation.height < 0 {
+                            dragOffset = value.translation.height
+                        }
+                    }
+                    .onEnded { value in
+                        if value.translation.height < -28 {
+                            Haptics.light()
+                            player.isShowingNowPlaying = true
+                        }
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                            dragOffset = 0
+                        }
+                    }
+            )
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
