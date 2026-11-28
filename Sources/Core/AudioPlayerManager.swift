@@ -17,6 +17,7 @@ final class PlaybackProgressStore: ObservableObject {
 @MainActor
 final class PlaybackActiveLineStore: ObservableObject {
     @Published var activeLyricIndex: Int?
+    @Published var lyricsOffset: TimeInterval = 0
 }
 
 @MainActor
@@ -333,6 +334,7 @@ final class AudioPlayerManager: ObservableObject {
         progress.currentTime = 0
         progress.duration = 0
         lyricState.activeLyricIndex = nil
+        lyricState.lyricsOffset = 0
         beatPulse.beatIntensity = 0
         expectedTrackDuration = 0
         lyrics = nil
@@ -384,8 +386,16 @@ final class AudioPlayerManager: ObservableObject {
             expectedTrackDuration = initialDur
             hasRetriedExpiredStream = false
             cachedArtworkImage = nil
+            lyricState.lyricsOffset = library.lyricsOffset(for: track.id)
             library.recordPlay(track)
-            loadLyrics(for: track)
+            if let knownDuration = track.durationSeconds, knownDuration > 0 {
+                loadLyrics(for: track, resolvedDuration: knownDuration)
+            } else {
+                lyricsTask?.cancel()
+                lyrics = nil
+                lyricState.activeLyricIndex = nil
+                isLoadingLyrics = true
+            }
             loadNowPlayingArtwork(for: track, candidates: track.highResArtworkCandidates)
         }
 
@@ -418,6 +428,12 @@ final class AudioPlayerManager: ObservableObject {
                     let exact = Double(streamDuration)
                     self.expectedTrackDuration = exact
                     self.progress.duration = exact
+                    let prevDur = track.durationSeconds ?? 0
+                    if prevDur <= 0 || abs(streamDuration - prevDur) > 2 {
+                        self.loadLyrics(for: track, resolvedDuration: streamDuration)
+                    }
+                } else if self.lyrics == nil {
+                    self.loadLyrics(for: track, resolvedDuration: track.durationSeconds)
                 }
 
                 let item = AVPlayerItem(url: stream.url)
@@ -534,14 +550,31 @@ final class AudioPlayerManager: ObservableObject {
 
     // MARK: - Synced Lyrics
 
-    private func loadLyrics(for track: Track) {
+    func nudgeLyricsOffset(by delta: TimeInterval) {
+        guard let track = currentTrack else { return }
+        Haptics.selection()
+        let next = min(max(((lyricState.lyricsOffset + delta) * 4.0).rounded() / 4.0, -15.0), 15.0)
+        lyricState.lyricsOffset = next
+        library.setLyricsOffset(next, for: track.id)
+        updateActiveLyric(for: progress.currentTime)
+    }
+
+    func resetLyricsOffset() {
+        guard let track = currentTrack else { return }
+        Haptics.light()
+        lyricState.lyricsOffset = 0
+        library.setLyricsOffset(0, for: track.id)
+        updateActiveLyric(for: progress.currentTime)
+    }
+
+    private func loadLyrics(for track: Track, resolvedDuration: Int? = nil) {
         lyricsTask?.cancel()
         lyrics = nil
         lyricState.activeLyricIndex = nil
         isLoadingLyrics = true
 
         lyricsTask = Task { [weak self] in
-            let fetched = await LyricsService.shared.fetchLyrics(for: track)
+            let fetched = await LyricsService.shared.fetchLyrics(for: track, resolvedDuration: resolvedDuration)
             guard !Task.isCancelled, let self else { return }
             guard self.currentTrack?.id == track.id else { return }
             self.lyrics = fetched
@@ -557,20 +590,9 @@ final class AudioPlayerManager: ObservableObject {
             }
             return
         }
-        let adjusted = time + 0.18
-        var low = 0
-        var high = lyrics.lines.count - 1
-        var result: Int?
-
-        while low <= high {
-            let mid = (low + high) / 2
-            if lyrics.lines[mid].time <= adjusted {
-                result = mid
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
+        // Strict zero-bias lookup: active line is always the last line whose timestamp <= currentTime + offset.
+        let effectiveTime = time + lyricState.lyricsOffset
+        let result = lyrics.lines.lastIndex(where: { $0.time <= effectiveTime })
         if lyricState.activeLyricIndex != result {
             lyricState.activeLyricIndex = result
         }

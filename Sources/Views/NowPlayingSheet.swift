@@ -30,6 +30,7 @@ struct NowPlayingSheet: View {
     @State private var lyricsControlsVisible: Bool = true
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var starPopScale: CGFloat = 1.0
+    @State private var showLyricsSyncPill: Bool = false
 
     private var artworkStyle: ArtworkDisplayStyle {
         ArtworkDisplayStyle(rawValue: artworkStyleRaw) ?? .fullBleed
@@ -82,8 +83,25 @@ struct NowPlayingSheet: View {
                         compactHeader
                             .padding(.horizontal, 24)
                             .padding(.top, 6)
-                            .padding(.bottom, 8)
+                            .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
                             .gesture(dismissDragGesture(screenHeight: screenGeo.size.height))
+
+                        if panelMode == .lyrics && showLyricsSyncPill {
+                            LyricsSyncOffsetPill(
+                                lyricState: player.lyricState,
+                                onNudge: { delta in
+                                    player.nudgeLyricsOffset(by: delta)
+                                    scheduleLyricsControlsAutoHide()
+                                },
+                                onReset: {
+                                    player.resetLyricsOffset()
+                                    scheduleLyricsControlsAutoHide()
+                                }
+                            )
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 8)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                        }
                     }
 
                     Group {
@@ -108,7 +126,7 @@ struct NowPlayingSheet: View {
                                 highlightMode: lyricsHighlightMode,
                                 availableWidth: max(220, screenGeo.size.width - 52),
                                 onSeek: { time in
-                                    player.seek(to: time)
+                                    player.seek(to: max(0, time - player.lyricState.lyricsOffset))
                                     scheduleLyricsControlsAutoHide()
                                 },
                                 onUserInteraction: {
@@ -465,6 +483,19 @@ struct NowPlayingSheet: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if panelMode == .lyrics {
+                LyricsSyncToggleButton(
+                    lyricState: player.lyricState,
+                    isExpanded: showLyricsSyncPill
+                ) {
+                    Haptics.selection()
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        showLyricsSyncPill.toggle()
+                    }
+                    revealLyricsControls()
+                }
+            }
 
             trackActionButtons
         }
@@ -1175,6 +1206,7 @@ private struct SyncedLyricsPanel: View {
                                     CascadingLyricBlock(
                                         prepared: prepared,
                                         progress: progress,
+                                        lyricsOffset: lyricState.lyricsOffset,
                                         activeIndex: activeIdx,
                                         isSynced: lyrics.isSynced,
                                         isActive: isActive,
@@ -1275,6 +1307,7 @@ private struct SyncedLyricsPanel: View {
 private struct CascadingLyricBlock: View {
     let prepared: PreparedLyricLine
     let progress: PlaybackProgressStore
+    let lyricsOffset: TimeInterval
     let activeIndex: Int?
     let isSynced: Bool
     let isActive: Bool
@@ -1311,6 +1344,7 @@ private struct CascadingLyricBlock: View {
                     if isActive && isSynced && useWordSweep {
                         ActiveLiquidWordRow(
                             progress: progress,
+                            lyricsOffset: lyricsOffset,
                             rowWords: rowWords,
                             priorWordIndex: priorWords,
                             wordRanges: prepared.wordRanges,
@@ -1343,13 +1377,14 @@ private struct CascadingLyricBlock: View {
 /// Isolated 20fps observer mounted ONLY on the currently active lyric line.
 private struct ActiveLiquidWordRow: View {
     @ObservedObject var progress: PlaybackProgressStore
+    let lyricsOffset: TimeInterval
     let rowWords: [String]
     let priorWordIndex: Int
     let wordRanges: [(start: TimeInterval, end: TimeInterval)]
     let reduceMotion: Bool
 
     var body: some View {
-        let now = progress.currentTime
+        let now = progress.currentTime + lyricsOffset
         HStack(alignment: .firstTextBaseline, spacing: LyricRowLayout.wordSpacing) {
             ForEach(Array(rowWords.enumerated()), id: \.offset) { localIdx, word in
                 let globalIdx = priorWordIndex + localIdx
@@ -1453,4 +1488,85 @@ private struct AirPlayRoutePicker: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+
+// MARK: - Lyrics Sync Offset Control
+
+private struct LyricsSyncToggleButton: View {
+    @ObservedObject var lyricState: PlaybackActiveLineStore
+    let isExpanded: Bool
+    let action: () -> Void
+
+    private var isActive: Bool {
+        isExpanded || abs(lyricState.lyricsOffset) >= 0.01
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "timer")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isActive ? Color.black : Color.white)
+                .frame(width: 32, height: 32)
+                .background(
+                    isActive ? Color.white : Color.white.opacity(0.16),
+                    in: Circle()
+                )
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
+}
+
+private struct LyricsSyncOffsetPill: View {
+    @ObservedObject var lyricState: PlaybackActiveLineStore
+    let onNudge: (TimeInterval) -> Void
+    let onReset: () -> Void
+
+    private var formattedOffset: String {
+        let val = lyricState.lyricsOffset
+        if abs(val) < 0.01 { return "0.0s" }
+        let sign = val > 0 ? "+" : ""
+        return String(format: "%@%.2gs", sign, val)
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            syncButton("-0.5s") { onNudge(-0.5) }
+            syncButton("-0.25s") { onNudge(-0.25) }
+
+            Button(action: onReset) {
+                Text(formattedOffset)
+                    .font(.caption.monospacedDigit().weight(.bold))
+                    .foregroundStyle(abs(lyricState.lyricsOffset) < 0.01 ? Color.white.opacity(0.82) : Color.white)
+                    .frame(minWidth: 50)
+                    .padding(.vertical, 6)
+                    .background(
+                        abs(lyricState.lyricsOffset) < 0.01 ? Color.white.opacity(0.10) : Brand.accent.opacity(0.85),
+                        in: Capsule(style: .continuous)
+                    )
+            }
+            .buttonStyle(PressScaleButtonStyle())
+
+            syncButton("+0.25s") { onNudge(0.25) }
+            syncButton("+0.5s") { onNudge(0.5) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75)
+        )
+    }
+
+    private func syncButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(Color.white.opacity(0.14), in: Capsule(style: .continuous))
+        }
+        .buttonStyle(PressScaleButtonStyle())
+    }
 }

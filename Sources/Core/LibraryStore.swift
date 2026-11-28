@@ -194,6 +194,26 @@ final class LibraryStore: ObservableObject {
         return map.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    // MARK: - Per-Track Lyrics Sync Offset
+
+    private static let lyricsOffsetPrefix = "nvirya_lyrics_offset_"
+
+    func lyricsOffset(for trackId: String) -> TimeInterval {
+        guard !trackId.isEmpty else { return 0 }
+        return UserDefaults.standard.double(forKey: Self.lyricsOffsetPrefix + trackId)
+    }
+
+    func setLyricsOffset(_ offset: TimeInterval, for trackId: String) {
+        guard !trackId.isEmpty else { return }
+        let clamped = min(max((offset * 4.0).rounded() / 4.0, -15.0), 15.0)
+        let key = Self.lyricsOffsetPrefix + trackId
+        if abs(clamped) < 0.001 {
+            UserDefaults.standard.removeObject(forKey: key)
+        } else {
+            UserDefaults.standard.set(clamped, forKey: key)
+        }
+    }
+
     // MARK: - Persistence
 
     private func load() {

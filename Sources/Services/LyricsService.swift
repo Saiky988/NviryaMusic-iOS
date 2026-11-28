@@ -41,15 +41,15 @@ actor LyricsService {
         self.musixmatchToken = UserDefaults.standard.string(forKey: Self.musixmatchTokenKey)
     }
 
-    func fetchLyrics(for track: Track) async -> LyricsResult? {
-        let cacheKey = track.id as NSString
+    func fetchLyrics(for track: Track, resolvedDuration: Int? = nil) async -> LyricsResult? {
+        let duration = resolvedDuration ?? track.durationSeconds ?? -1
+        let cacheKey = "\(track.id)_\(duration > 0 ? duration : 0)" as NSString
         if let cached = cache.object(forKey: cacheKey) {
             return cached.result
         }
 
         let cleanedTitle = Self.cleanTitle(track.title)
         let cleanedArtist = Self.cleanArtist(track.artist)
-        let duration = track.durationSeconds ?? -1
 
         // 1. LRCLIB (Synced & Plain, exact + relaxed duration matching)
         if let lrcLibResult = await fetchFromLrcLib(
@@ -123,21 +123,24 @@ actor LyricsService {
         }
         guard !candidates.isEmpty else { return nil }
 
-        // Prefer synced track within ±15s, then any track within ±15s, then highest title+artist match
+        // Rank synced candidates strictly by duration closeness (preferring ±3s) to avoid MV/audio mismatches
         let best: LrcLibTrack?
         if duration > 0 {
+            let syncedExact = candidates
+                .filter { $0.syncedLyrics != nil && abs($0.duration - Double(duration)) <= 3.0 }
+                .max { score($0, title: title, artist: artist, targetDuration: duration) < score($1, title: title, artist: artist, targetDuration: duration) }
             let syncedClose = candidates
-                .filter { $0.syncedLyrics != nil && abs(Int($0.duration) - duration) <= 15 }
-                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+                .filter { $0.syncedLyrics != nil && abs($0.duration - Double(duration)) <= 10.0 }
+                .max { score($0, title: title, artist: artist, targetDuration: duration) < score($1, title: title, artist: artist, targetDuration: duration) }
             let anyClose = candidates
-                .filter { abs(Int($0.duration) - duration) <= 15 }
-                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+                .filter { abs($0.duration - Double(duration)) <= 15.0 }
+                .max { score($0, title: title, artist: artist, targetDuration: duration) < score($1, title: title, artist: artist, targetDuration: duration) }
             let strongNameMatch = candidates
-                .max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
-                .flatMap { score($0, title: title, artist: artist) >= 0.72 ? $0 : nil }
-            best = syncedClose ?? anyClose ?? strongNameMatch
+                .max { score($0, title: title, artist: artist, targetDuration: duration) < score($1, title: title, artist: artist, targetDuration: duration) }
+                .flatMap { score($0, title: title, artist: artist, targetDuration: -1) >= 0.72 ? $0 : nil }
+            best = syncedExact ?? syncedClose ?? anyClose ?? strongNameMatch
         } else {
-            best = candidates.max { score($0, title: title, artist: artist) < score($1, title: title, artist: artist) }
+            best = candidates.max { score($0, title: title, artist: artist, targetDuration: -1) < score($1, title: title, artist: artist, targetDuration: -1) }
         }
 
         guard let match = best else { return nil }
@@ -221,10 +224,21 @@ actor LyricsService {
         return decoded.filter { $0.syncedLyrics != nil || $0.plainLyrics != nil }
     }
 
-    private func score(_ track: LrcLibTrack, title: String, artist: String) -> Double {
+    private func score(_ track: LrcLibTrack, title: String, artist: String, targetDuration: Int) -> Double {
         let titleSim = Self.similarity(title, track.trackName)
         let artistSim = Self.similarity(artist, track.artistName)
-        return (titleSim * 0.6 + artistSim * 0.4) + (track.syncedLyrics != nil ? 0.12 : 0.0)
+        var total = (titleSim * 0.6 + artistSim * 0.4) + (track.syncedLyrics != nil ? 0.12 : 0.0)
+        if targetDuration > 0 {
+            let delta = abs(track.duration - Double(targetDuration))
+            if delta <= 3.0 {
+                total += 0.35 - (delta * 0.04)
+            } else if delta <= 10.0 {
+                total += 0.12 - (delta * 0.01)
+            } else {
+                total -= min(delta * 0.015, 0.40)
+            }
+        }
+        return total
     }
 
     // MARK: - 2. SimpMusic
@@ -263,9 +277,20 @@ actor LyricsService {
                 continue
             }
 
-            let best = tracks.min {
-                abs(($0.durationSeconds ?? 0) - max(duration, 0)) < abs(($1.durationSeconds ?? 0) - max(duration, 0))
-            } ?? tracks.first
+            let syncedTracks = tracks.filter {
+                !($0.syncedLyrics ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || !($0.richSyncLyrics ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            let pool = syncedTracks.isEmpty ? tracks : syncedTracks
+            let best: SimpMusicTrack?
+            if duration > 0 {
+                let within3 = pool.filter { abs(($0.durationSeconds ?? -999) - duration) <= 3 }
+                best = (within3.isEmpty ? pool : within3).min {
+                    abs(($0.durationSeconds ?? 9999) - duration) < abs(($1.durationSeconds ?? 9999) - duration)
+                }
+            } else {
+                best = pool.first
+            }
 
             guard let match = best else { continue }
             if let synced = match.syncedLyrics, !synced.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -305,11 +330,26 @@ actor LyricsService {
         }
 
         let candidates = trackList.compactMap { $0["track"] as? [String: Any] }
-        let matched = candidates.first { item in
+        let scoredCandidates = candidates.filter { item in
             let name = (item["track_name"] as? String) ?? ""
             let art = (item["artist_name"] as? String) ?? ""
             return Self.similarity(title, name) >= 0.55 && Self.similarity(artist, art) >= 0.5
-        } ?? candidates.first
+        }
+        let mxmPool = scoredCandidates.isEmpty ? candidates : scoredCandidates
+        let matched: [String: Any]?
+        if duration > 0 {
+            let within3 = mxmPool.filter { item in
+                guard let len = item["track_length"] as? Int, len > 0 else { return false }
+                return abs(len - duration) <= 3
+            }
+            matched = (within3.isEmpty ? mxmPool : within3).min { lhs, rhs in
+                let lLen = (lhs["track_length"] as? Int) ?? 9999
+                let rLen = (rhs["track_length"] as? Int) ?? 9999
+                return abs(lLen - duration) < abs(rLen - duration)
+            }
+        } else {
+            matched = mxmPool.first
+        }
 
         guard let trackObj = matched,
               let trackId = trackObj["track_id"] as? Int else {
@@ -428,19 +468,12 @@ actor LyricsService {
                 let minStr = nsLine.substring(with: match.range(at: 1))
                 let secStr = nsLine.substring(with: match.range(at: 2))
                 let fracRange = match.range(at: 3)
-                let fracStr = fracRange.location != NSNotFound ? nsLine.substring(with: fracRange) : "0"
+                let fracStr = fracRange.location != NSNotFound ? nsLine.substring(with: fracRange) : ""
 
                 let minutes = Double(minStr) ?? 0
                 let seconds = Double(secStr) ?? 0
-                let fraction: Double
-                if fracStr.count == 3 {
-                    fraction = (Double(fracStr) ?? 0) / 1000.0
-                } else if fracStr.count == 2 {
-                    fraction = (Double(fracStr) ?? 0) / 100.0
-                } else {
-                    fraction = (Double(fracStr) ?? 0) / 10.0
-                }
-                let timestamp = minutes * 60.0 + seconds + fraction
+                let fraction = fracStr.isEmpty ? 0.0 : ((Double(fracStr) ?? 0.0) / pow(10.0, Double(fracStr.count)))
+                let timestamp = max(0.0, minutes * 60.0 + seconds + fraction)
                 if !lyricText.isEmpty {
                     parsed.append((timestamp, lyricText))
                 }
@@ -465,15 +498,8 @@ actor LyricsService {
         func toTime(_ minStr: String, _ secStr: String, _ fracStr: String) -> TimeInterval {
             let minutes = Double(minStr) ?? 0
             let seconds = Double(secStr) ?? 0
-            let fraction: Double
-            if fracStr.count == 3 {
-                fraction = (Double(fracStr) ?? 0) / 1000.0
-            } else if fracStr.count == 2 {
-                fraction = (Double(fracStr) ?? 0) / 100.0
-            } else {
-                fraction = (Double(fracStr) ?? 0) / 10.0
-            }
-            return minutes * 60.0 + seconds + fraction
+            let fraction = fracStr.isEmpty ? 0.0 : ((Double(fracStr) ?? 0.0) / pow(10.0, Double(fracStr.count)))
+            return max(0.0, minutes * 60.0 + seconds + fraction)
         }
 
         var entries: [(TimeInterval, String, [LyricWord]?)] = []
@@ -501,7 +527,7 @@ actor LyricsService {
                     let t = toTime(
                         nsBody.substring(with: wm.range(at: 1)),
                         nsBody.substring(with: wm.range(at: 2)),
-                        wm.range(at: 3).location != NSNotFound ? nsBody.substring(with: wm.range(at: 3)) : "0"
+                        wm.range(at: 3).location != NSNotFound ? nsBody.substring(with: wm.range(at: 3)) : ""
                     )
                     let segStart = wm.range.location + wm.range.length
                     let segEnd = (i + 1 < wordMatches.count) ? wordMatches[i + 1].range.location : nsBody.length
@@ -530,7 +556,7 @@ actor LyricsService {
                 let t = toTime(
                     nsLine.substring(with: lm.range(at: 1)),
                     nsLine.substring(with: lm.range(at: 2)),
-                    lm.range(at: 3).location != NSNotFound ? nsLine.substring(with: lm.range(at: 3)) : "0"
+                    lm.range(at: 3).location != NSNotFound ? nsLine.substring(with: lm.range(at: 3)) : ""
                 )
                 entries.append((t, plainText, parsedWords))
             }
