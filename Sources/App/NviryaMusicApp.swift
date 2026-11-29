@@ -5,12 +5,14 @@ import UIKit
 struct NviryaMusicApp: App {
     @StateObject private var library: LibraryStore
     @StateObject private var player: AudioPlayerManager
+    @StateObject private var account: AccountManager
     @StateObject private var keyboard = KeyboardObserver()
 
     init() {
         let store = LibraryStore()
         _library = StateObject(wrappedValue: store)
         _player = StateObject(wrappedValue: AudioPlayerManager(library: store))
+        _account = StateObject(wrappedValue: AccountManager(library: store))
         Self.configureNativeGlassBars()
     }
 
@@ -19,6 +21,7 @@ struct NviryaMusicApp: App {
             MainTabView()
                 .environmentObject(library)
                 .environmentObject(player)
+                .environmentObject(account)
                 .environmentObject(keyboard)
                 .tint(Brand.accent)
         }

@@ -8,6 +8,7 @@ struct DiscoverView: View {
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
     @State private var navigationPath = NavigationPath()
+    @State private var showAccountSheet: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -70,6 +71,16 @@ struct DiscoverView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Discover")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    AccountAvatarButton {
+                        showAccountSheet = true
+                    }
+                }
+            }
+            .sheet(isPresented: $showAccountSheet) {
+                AccountView()
+            }
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }

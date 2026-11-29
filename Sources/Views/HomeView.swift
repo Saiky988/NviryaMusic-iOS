@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var isLoadingMore: Bool = false
     @State private var errorMessage: String?
     @State private var navigationPath = NavigationPath()
+    @State private var showAccountSheet: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -78,6 +79,16 @@ struct HomeView: View {
             .background(Color(uiColor: .systemBackground))
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    AccountAvatarButton {
+                        showAccountSheet = true
+                    }
+                }
+            }
+            .sheet(isPresented: $showAccountSheet) {
+                AccountView()
+            }
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }

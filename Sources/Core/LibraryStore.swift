@@ -22,6 +22,7 @@ final class LibraryStore: ObservableObject {
 
     private let fileURL: URL
     private var saveTask: Task<Void, Never>?
+    var onMutation: (() -> Void)?
 
     init() {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -266,6 +267,79 @@ final class LibraryStore: ObservableObject {
         } else {
             UserDefaults.standard.set(clamped, forKey: key)
         }
+        onMutation?()
+    }
+
+    func allLyricsOffsets() -> [String: TimeInterval] {
+        var result: [String: TimeInterval] = [:]
+        for (key, value) in UserDefaults.standard.dictionaryRepresentation() where key.hasPrefix(Self.lyricsOffsetPrefix) {
+            let trackId = String(key.dropFirst(Self.lyricsOffsetPrefix.count))
+            if let num = value as? Double, abs(num) >= 0.01, !trackId.isEmpty {
+                result[trackId] = num
+            }
+        }
+        return result
+    }
+
+    // MARK: - Cloud Sync Export & Smart Merge
+
+    func exportSyncPayload() -> SyncPayload {
+        SyncPayload(
+            favorites: favorites,
+            playlists: playlists,
+            savedAlbums: savedAlbums,
+            history: Array(recentlyPlayed.prefix(Self.maxRecentTracks)),
+            lyricsOffsets: allLyricsOffsets(),
+            updatedAt: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+    }
+
+    func mergeRemotePayload(_ remote: SyncPayload) {
+        // 1. Union of favorites (preserve local order, append missing remote items)
+        var favIds = Set(favorites.map(\.id))
+        for track in remote.favorites where favIds.insert(track.id).inserted {
+            favorites.append(track)
+        }
+
+        // 2. Smart merge playlists by UUID (or case-insensitive name), deduplicating tracks
+        for remotePl in remote.playlists {
+            if let idx = playlists.firstIndex(where: { $0.id == remotePl.id })
+                ?? playlists.firstIndex(where: { $0.name.caseInsensitiveCompare(remotePl.name) == .orderedSame }) {
+                var existingIds = Set(playlists[idx].tracks.map(\.id))
+                for track in remotePl.tracks where existingIds.insert(track.id).inserted {
+                    playlists[idx].tracks.append(track)
+                }
+            } else {
+                playlists.append(remotePl)
+            }
+        }
+
+        // 3. Union of saved albums
+        if let remoteAlbums = remote.savedAlbums {
+            var albumIds = Set(savedAlbums.map(\.id))
+            for album in remoteAlbums where albumIds.insert(album.id).inserted {
+                savedAlbums.append(album)
+            }
+        }
+
+        // 4. Union of history (keep local recency first, cap at maxRecentTracks)
+        var histIds = Set(recentlyPlayed.map(\.id))
+        for track in remote.history where histIds.insert(track.id).inserted {
+            recentlyPlayed.append(track)
+        }
+        if recentlyPlayed.count > Self.maxRecentTracks {
+            recentlyPlayed.removeLast(recentlyPlayed.count - Self.maxRecentTracks)
+        }
+
+        // 5. Merge lyrics offsets (only populate missing local offsets so user's local fine-tuning wins)
+        for (trackId, offset) in remote.lyricsOffsets where abs(offset) >= 0.01 {
+            let key = Self.lyricsOffsetPrefix + trackId
+            if UserDefaults.standard.object(forKey: key) == nil {
+                UserDefaults.standard.set(offset, forKey: key)
+            }
+        }
+
+        scheduleSave(notifySync: false)
     }
 
     // MARK: - Persistence
@@ -282,7 +356,10 @@ final class LibraryStore: ObservableObject {
         self.recentSearches = snapshot.recentSearches
     }
 
-    private func scheduleSave() {
+    private func scheduleSave(notifySync: Bool = true) {
+        if notifySync {
+            onMutation?()
+        }
         let snapshot = Snapshot(
             favorites: favorites,
             playlists: playlists,
