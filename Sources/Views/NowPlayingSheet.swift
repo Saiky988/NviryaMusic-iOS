@@ -5,10 +5,10 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-/// Single-entity host for MiniPlayer <-> NowPlayingSheet hero artwork morphing.
-/// The artwork icon is NEVER faded in/out or duplicated: one single ArtworkImageView
-/// smoothly scales and translates directly between MiniPlayerBar, Full-Bleed / Floating Card,
-/// and Compact Header (Lyrics/Queue) slots.
+/// Unified expanding/shrinking card that IS the MiniPlayerBar when collapsed and
+/// physically expands into the full-screen NowPlayingSheet when opened (no card fade in/out).
+/// Inside the card, a single HeroArtworkEntity smoothly scales and glides into position
+/// with continuous corner rounding and smooth feather interpolation.
 struct NowPlayingOverlayHost: View {
     private enum PanelMode: Equatable {
         case artwork
@@ -16,11 +16,11 @@ struct NowPlayingOverlayHost: View {
         case queue
     }
 
-    let miniArtworkFrame: CGRect
-    let hideMiniArtwork: Bool
+    let hideWhenCollapsed: Bool
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @AppStorage("nvirya_artwork_style") private var artworkStyleRaw: String = ArtworkDisplayStyle.fullBleed.rawValue
@@ -31,6 +31,7 @@ struct NowPlayingOverlayHost: View {
     @State private var panelMode: PanelMode = .artwork
     @State private var ambientImage: UIImage?
     @State private var dismissDragOffset: CGFloat = 0
+    @State private var miniDragOffset: CGFloat = 0
     @State private var horizontalSwipeOffset: CGFloat = 0
     @State private var lyricsControlsVisible: Bool = true
     @State private var hideControlsTask: Task<Void, Never>?
@@ -38,7 +39,7 @@ struct NowPlayingOverlayHost: View {
     @State private var showLyricsSyncPill: Bool = false
 
     /// Tracks active drag via @GestureState so even if iOS cancels a drag mid-gesture,
-    /// the sheet ALWAYS snaps back cleanly and can never get stuck halfway down.
+    /// the card ALWAYS snaps cleanly back and can never get stuck halfway.
     @GestureState private var isSheetDragging: Bool = false
 
     private var artworkStyle: ArtworkDisplayStyle {
@@ -67,236 +68,139 @@ struct NowPlayingOverlayHost: View {
             let safeTop = screenGeo.safeAreaInsets.top
             let safeBottom = screenGeo.safeAreaInsets.bottom
             let isOpen = player.isShowingNowPlaying
-            let sheetCornerRadius: CGFloat = dismissDragOffset > 2 ? 38 : 0
 
-            let fallbackMini = CGRect(
-                x: 24,
-                y: max(0, H - safeBottom - 104),
-                width: 40,
-                height: 40
-            )
-            let miniRect = (miniArtworkFrame.width > 0 && miniArtworkFrame.height > 0)
-                ? miniArtworkFrame
-                : fallbackMini
+            // MiniPlayer pill geometry (floats 7pt above the 49pt native TabBar)
+            let miniH: CGFloat = 56
+            let miniW: CGFloat = max(200, W - 24)
+            let miniY: CGFloat = H - safeBottom - 56 - miniH + min(0, miniDragOffset * 0.35)
+            let miniRect = CGRect(x: 12, y: miniY, width: miniW, height: miniH)
 
+            // Morphing card frame: physically expands from MiniPlayer pill -> full-screen NowPlaying
+            let expandedRect = CGRect(x: 0, y: max(0, dismissDragOffset), width: W, height: H)
+            let cardRect = isOpen ? expandedRect : miniRect
+            let cardCorner: CGFloat = isOpen ? (dismissDragOffset > 2 ? 38 : 0) : 16
+
+            // Single-entity artwork frame INSIDE the morphing card's local coordinate space
             let isFullBleedActive = isOpen && panelMode == .artwork && artworkStyle == .fullBleed
             let artTarget: (rect: CGRect, corner: CGFloat) = {
-                guard isOpen else {
-                    return (miniRect, 8)
+                if !isOpen {
+                    return (CGRect(x: 12, y: (miniH - 40) * 0.5, width: 40, height: 40), 8)
                 }
                 if panelMode == .artwork {
                     if artworkStyle == .fullBleed {
                         let heroH = H * 0.62
                         let rect = CGRect(
                             x: horizontalSwipeOffset * 0.35,
-                            y: max(0, dismissDragOffset),
+                            y: 0,
                             width: W,
                             height: heroH
                         )
-                        return (rect, sheetCornerRadius)
+                        return (rect, dismissDragOffset > 2 ? 38 : 0)
                     } else {
                         let side = min(W - 48, max(210, H * 0.42), 340)
                         let scaledSide = player.isPlaying ? side : (side * 0.88)
                         let cardTop = max(safeTop, 44) + 52 + (side - scaledSide) * 0.5
                         let rect = CGRect(
                             x: (W - scaledSide) * 0.5 + horizontalSwipeOffset * 0.45,
-                            y: cardTop + max(0, dismissDragOffset),
+                            y: cardTop,
                             width: scaledSide,
                             height: scaledSide
                         )
                         return (rect, 16)
                     }
                 } else {
-                    // Compact 50x50 header slot in Lyrics / Queue modes
-                    let headerTop = max(safeTop, 44) + 23 + max(0, dismissDragOffset)
-                    return (CGRect(x: 24, y: headerTop, width: 50, height: 50), 8)
+                    let headerTop = max(safeTop, 44) + 23
+                    return (CGRect(x: 24, y: headerTop, width: 50, height: 50), 10)
                 }
             }()
 
-            ZStack(alignment: .topLeading) {
-                // Layer 0: Ambient Blurred Backdrop (only while open)
-                if isOpen {
-                    AmbientBackdropView(
-                        ambientImage: ambientImage,
-                        beatPulse: player.beatPulse,
-                        pulseEnabled: beatPulseEnabled && !reduceMotion && player.isPlaying
-                    )
-                    .frame(width: W, height: H)
-                    .clipShape(RoundedRectangle(cornerRadius: sheetCornerRadius, style: .continuous))
-                    .shadow(color: Color.black.opacity(dismissDragOffset > 2 ? 0.42 : 0), radius: 22, y: -4)
-                    .offset(y: max(0, dismissDragOffset))
-                    .transition(.opacity)
-                }
+            if !hideWhenCollapsed || isOpen {
+                ZStack(alignment: .topLeading) {
+                    // Card Background: Liquid Glass pill when collapsed -> Ambient blurred backdrop when expanded
+                    ZStack {
+                        if !isOpen {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                            Rectangle()
+                                .fill(
+                                    systemColorScheme == .dark
+                                        ? Color.white.opacity(0.06)
+                                        : Color.white.opacity(0.42)
+                                )
+                        }
 
-                // Layer 1: THE SINGLE ARTWORK ENTITY (scales & translates cleanly — zero fade, zero dupe!)
-                if !hideMiniArtwork || isOpen {
+                        AmbientBackdropView(
+                            ambientImage: ambientImage,
+                            beatPulse: player.beatPulse,
+                            pulseEnabled: isOpen && beatPulseEnabled && !reduceMotion && player.isPlaying
+                        )
+                        .opacity(isOpen ? 1 : 0)
+                    }
+                    .frame(width: cardRect.width, height: cardRect.height)
+
+                    // Single Artwork Entity inside the morphing card (smooth continuous corner rounding & feather)
                     SingleHeroArtworkEntity(
                         candidates: artworkCandidates,
                         width: max(1, artTarget.rect.width),
                         height: max(1, artTarget.rect.height),
                         cornerRadius: artTarget.corner,
-                        isFullBleed: isFullBleedActive,
+                        featherAmount: isFullBleedActive ? 1.0 : 0.0,
                         isPlaying: player.isPlaying,
                         isOpen: isOpen
                     )
                     .position(x: artTarget.rect.midX, y: artTarget.rect.midY)
                     .allowsHitTesting(false)
-                    .animation(.spring(response: 0.44, dampingFraction: 0.86), value: isOpen)
-                    .animation(.spring(response: 0.40, dampingFraction: 0.84), value: panelMode)
-                    .animation(.spring(response: 0.42, dampingFraction: 0.84), value: artworkStyle)
-                    .animation(.spring(response: 0.46, dampingFraction: 0.82), value: player.isPlaying)
-                }
 
-                // Layer 2: Foreground Controls (above feathered artwork hero, only while open)
-                if isOpen {
-                    VStack(spacing: 0) {
-                        Capsule()
-                            .fill(Color.white.opacity(0.45))
-                            .frame(width: 38, height: 5)
-                            .padding(.top, max(safeTop, 44) + 6)
-                            .padding(.bottom, 6)
-                            .frame(maxWidth: .infinity)
-                            .contentShape(Rectangle())
-                            .gesture(dismissDragGesture(screenHeight: H))
-
-                        if panelMode != .artwork {
-                            compactHeader
-                                .padding(.horizontal, 24)
-                                .padding(.top, 6)
-                                .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if panelMode == .lyrics {
-                                        revealLyricsControls()
-                                    }
-                                }
-                                .gesture(dismissDragGesture(screenHeight: H))
-
-                            if panelMode == .lyrics && showLyricsSyncPill {
-                                LyricsSyncOffsetPill(
-                                    lyricState: player.lyricState,
-                                    onNudge: { delta in
-                                        player.nudgeLyricsOffset(by: delta)
-                                        scheduleLyricsControlsAutoHide()
-                                    },
-                                    onReset: {
-                                        player.resetLyricsOffset()
-                                        scheduleLyricsControlsAutoHide()
-                                    }
-                                )
-                                .padding(.horizontal, 24)
-                                .padding(.bottom, 8)
-                                .transition(.move(edge: .top).combined(with: .opacity))
-                            }
-                        }
-
-                        Group {
-                            switch panelMode {
-                            case .artwork:
-                                artworkMetadataSpacer
-                                    .contentShape(Rectangle())
-                                    .gesture(artworkCombinedGesture(screenHeight: H))
-                            case .lyrics:
-                                SyncedLyricsPanel(
-                                    lyricState: player.lyricState,
-                                    progress: player.progress,
-                                    lyrics: player.lyrics,
-                                    isLoading: player.isLoadingLyrics,
-                                    isPlaying: player.isPlaying,
-                                    controlsVisible: lyricsControlsVisible,
-                                    highlightMode: lyricsHighlightMode,
-                                    focusScaleEnabled: lyricsFocusScaleEnabled,
-                                    availableWidth: max(220, W - 52),
-                                    onSeek: { time in
-                                        player.seek(to: max(0, time - player.lyricState.lyricsOffset))
-                                        scheduleLyricsControlsAutoHide()
-                                    },
-                                    onUserInteraction: {
-                                        revealLyricsControls()
-                                    }
-                                )
-                            case .queue:
-                                queuePanel
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-
-                        if showBottomControls {
-                            VStack(spacing: 0) {
-                                if let errorMessage = player.errorMessage {
-                                    Text(errorMessage)
-                                        .font(.caption)
-                                        .foregroundStyle(Color.white)
-                                        .multilineTextAlignment(.center)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 6)
-                                        .background(Color.red.opacity(0.75), in: Capsule())
-                                        .padding(.horizontal, 24)
-                                        .padding(.bottom, 8)
-                                }
-
-                                AppleMusicScrubber(
-                                    progress: player.progress,
-                                    onBeginScrub: {
-                                        player.beginScrubbing()
-                                        cancelLyricsAutoHide()
-                                    },
-                                    onEndScrub: { time in
-                                        player.endScrubbing(at: time)
-                                        if panelMode == .lyrics {
-                                            scheduleLyricsControlsAutoHide()
-                                        }
-                                    }
-                                )
-                                .padding(.horizontal, 26)
-                                .padding(.top, 6)
-
-                                transportControls
-                                    .padding(.horizontal, 26)
-                                    .padding(.top, 18)
-
-                                AppleMusicVolumeBar(onInteract: {
-                                    if panelMode == .lyrics {
-                                        scheduleLyricsControlsAutoHide()
-                                    }
-                                })
-                                .padding(.horizontal, 26)
-                                .padding(.top, 20)
-
-                                bottomBar
-                                    .padding(.horizontal, 36)
-                                    .padding(.top, 14)
-                                    .padding(.bottom, max(safeBottom, 24) + 6)
-                            }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                        } else if panelMode == .lyrics {
-                            VStack(spacing: 6) {
-                                Image(systemName: "chevron.compact.up")
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(Color.white.opacity(0.42))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: max(safeBottom + 36, 58))
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                Haptics.light()
-                                revealLyricsControls()
-                            }
-                            .transition(.opacity)
-                        }
+                    // Collapsed MiniPlayer Row (interactive only while collapsed)
+                    if let track = player.currentTrack {
+                        miniPlayerRow(track: track)
+                            .frame(width: miniW, height: miniH)
+                            .opacity(isOpen ? 0 : 1)
+                            .allowsHitTesting(!isOpen)
                     }
-                    .frame(width: W, height: H)
-                    .clipShape(RoundedRectangle(cornerRadius: sheetCornerRadius, style: .continuous))
-                    .offset(y: max(0, dismissDragOffset))
-                    .environment(\.colorScheme, .dark)
-                    .transition(.opacity)
+
+                    // Expanded NowPlaying Foreground Controls (interactive only while open)
+                    if isOpen {
+                        expandedForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
+                            .frame(width: W, height: H)
+                            .environment(\.colorScheme, .dark)
+                            .transition(.opacity)
+                    }
                 }
+                .frame(width: cardRect.width, height: cardRect.height)
+                .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: cardCorner, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(systemColorScheme == .dark ? 0.24 : 0.85),
+                                    Color.primary.opacity(0.08)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: isOpen ? 0 : 0.75
+                        )
+                        .allowsHitTesting(false)
+                )
+                .shadow(
+                    color: Color.black.opacity(
+                        isOpen
+                            ? (dismissDragOffset > 2 ? 0.40 : 0.0)
+                            : (systemColorScheme == .dark ? 0.36 : 0.14)
+                    ),
+                    radius: isOpen ? 22 : 16,
+                    y: isOpen ? -4 : 6
+                )
+                .position(x: cardRect.midX, y: cardRect.midY)
+                .animation(.spring(response: 0.44, dampingFraction: 0.86), value: isOpen)
+                .animation(.spring(response: 0.40, dampingFraction: 0.84), value: panelMode)
+                .animation(.spring(response: 0.42, dampingFraction: 0.84), value: artworkStyle)
+                .animation(.spring(response: 0.46, dampingFraction: 0.82), value: player.isPlaying)
             }
-            .frame(width: W, height: H)
         }
         .onChange(of: isSheetDragging) { dragging in
-            // Guaranteed safety net: if iOS cancels a drag mid-gesture, never leave the sheet stuck halfway!
             if !dragging && dismissDragOffset > 0 && player.isShowingNowPlaying {
                 if dismissDragOffset > 85 {
                     closeSheet()
@@ -311,10 +215,12 @@ struct NowPlayingOverlayHost: View {
         .onChange(of: player.isShowingNowPlaying) { showing in
             if showing {
                 dismissDragOffset = 0
+                miniDragOffset = 0
                 horizontalSwipeOffset = 0
             } else {
                 cancelLyricsAutoHide()
                 dismissDragOffset = 0
+                miniDragOffset = 0
                 horizontalSwipeOffset = 0
             }
         }
@@ -355,6 +261,229 @@ struct NowPlayingOverlayHost: View {
             let loaded = await ImageCache.shared.loadAmbientBackdrop(from: artworkCandidates)
             withAnimation(.easeInOut(duration: 0.45)) {
                 ambientImage = loaded
+            }
+        }
+    }
+
+    // MARK: - Collapsed MiniPlayer Row
+
+    private func miniPlayerRow(track: Track) -> some View {
+        HStack(spacing: 12) {
+            // Left 40x40 slot filled by SingleHeroArtworkEntity
+            Color.clear
+                .frame(width: 40, height: 40)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                if !track.artist.isEmpty {
+                    Text(track.artist)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                player.togglePlayPause()
+            } label: {
+                Group {
+                    if player.isBuffering {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.title3)
+                    }
+                }
+                .foregroundStyle(Color.primary)
+                .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                player.nextTrack()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.body)
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 34, height: 36)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Haptics.light()
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+                player.isShowingNowPlaying = true
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 14)
+                .onChanged { value in
+                    if value.translation.height < 0 {
+                        miniDragOffset = value.translation.height
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height < -24 {
+                        Haptics.light()
+                        withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+                            miniDragOffset = 0
+                            player.isShowingNowPlaying = true
+                        }
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            miniDragOffset = 0
+                        }
+                    }
+                }
+        )
+    }
+
+    // MARK: - Expanded Foreground Controls
+
+    private func expandedForeground(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color.white.opacity(0.45))
+                .frame(width: 38, height: 5)
+                .padding(.top, max(safeTop, 44) + 6)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(dismissDragGesture(screenHeight: H))
+
+            if panelMode != .artwork {
+                compactHeader
+                    .padding(.horizontal, 24)
+                    .padding(.top, 6)
+                    .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if panelMode == .lyrics {
+                            revealLyricsControls()
+                        }
+                    }
+                    .gesture(dismissDragGesture(screenHeight: H))
+
+                if panelMode == .lyrics && showLyricsSyncPill {
+                    LyricsSyncOffsetPill(
+                        lyricState: player.lyricState,
+                        onNudge: { delta in
+                            player.nudgeLyricsOffset(by: delta)
+                            scheduleLyricsControlsAutoHide()
+                        },
+                        onReset: {
+                            player.resetLyricsOffset()
+                            scheduleLyricsControlsAutoHide()
+                        }
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+
+            Group {
+                switch panelMode {
+                case .artwork:
+                    artworkMetadataSpacer
+                        .contentShape(Rectangle())
+                        .gesture(artworkCombinedGesture(screenHeight: H))
+                case .lyrics:
+                    SyncedLyricsPanel(
+                        lyricState: player.lyricState,
+                        progress: player.progress,
+                        lyrics: player.lyrics,
+                        isLoading: player.isLoadingLyrics,
+                        isPlaying: player.isPlaying,
+                        controlsVisible: lyricsControlsVisible,
+                        highlightMode: lyricsHighlightMode,
+                        focusScaleEnabled: lyricsFocusScaleEnabled,
+                        availableWidth: max(220, W - 52),
+                        onSeek: { time in
+                            player.seek(to: max(0, time - player.lyricState.lyricsOffset))
+                            scheduleLyricsControlsAutoHide()
+                        },
+                        onUserInteraction: {
+                            revealLyricsControls()
+                        }
+                    )
+                case .queue:
+                    queuePanel
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+
+            if showBottomControls {
+                VStack(spacing: 0) {
+                    if let errorMessage = player.errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(Color.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color.red.opacity(0.75), in: Capsule())
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 8)
+                    }
+
+                    AppleMusicScrubber(
+                        progress: player.progress,
+                        onBeginScrub: {
+                            player.beginScrubbing()
+                            cancelLyricsAutoHide()
+                        },
+                        onEndScrub: { time in
+                            player.endScrubbing(at: time)
+                            if panelMode == .lyrics {
+                                scheduleLyricsControlsAutoHide()
+                            }
+                        }
+                    )
+                    .padding(.horizontal, 26)
+                    .padding(.top, 6)
+
+                    transportControls
+                        .padding(.horizontal, 26)
+                        .padding(.top, 18)
+
+                    AppleMusicVolumeBar(onInteract: {
+                        if panelMode == .lyrics {
+                            scheduleLyricsControlsAutoHide()
+                        }
+                    })
+                    .padding(.horizontal, 26)
+                    .padding(.top, 20)
+
+                    bottomBar
+                        .padding(.horizontal, 36)
+                        .padding(.top, 14)
+                        .padding(.bottom, max(safeBottom, 24) + 6)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if panelMode == .lyrics {
+                VStack(spacing: 6) {
+                    Image(systemName: "chevron.compact.up")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.white.opacity(0.42))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: max(safeBottom + 36, 58))
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    Haptics.light()
+                    revealLyricsControls()
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -499,7 +628,7 @@ struct NowPlayingOverlayHost: View {
         hideControlsTask = nil
     }
 
-    // MARK: - Compact Header (Lyrics & Queue Modes — artwork slot is filled by SingleHeroArtworkEntity)
+    // MARK: - Compact Header (Lyrics & Queue Modes)
 
     private var compactHeader: some View {
         HStack(spacing: 12) {
@@ -891,50 +1020,47 @@ struct NowPlayingOverlayHost: View {
     }
 }
 
-// MARK: - Single-Entity Morphing Artwork View
+// MARK: - Single-Entity Morphing Artwork View (Continuous Corner Rounding & Feather)
 
 private struct SingleHeroArtworkEntity: View {
     let candidates: [URL]
     let width: CGFloat
     let height: CGFloat
     let cornerRadius: CGFloat
-    let isFullBleed: Bool
+    let featherAmount: Double
     let isPlaying: Bool
     let isOpen: Bool
 
     var body: some View {
-        ZStack {
-            ArtworkImageView(candidates: candidates, size: nil, cornerRadius: 0)
-                .frame(width: width, height: height)
-                .scaleEffect(isFullBleed && isPlaying ? 1.03 : 1.0)
-                .frame(width: width, height: height)
-                .clipped()
-                .mask {
-                    if isFullBleed {
-                        LinearGradient(
-                            stops: [
-                                .init(color: .black, location: 0.0),
-                                .init(color: .black, location: 0.50),
-                                .init(color: .black.opacity(0.84), location: 0.62),
-                                .init(color: .black.opacity(0.46), location: 0.74),
-                                .init(color: .black.opacity(0.14), location: 0.86),
-                                .init(color: .clear, location: 1.0)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    } else {
-                        Rectangle()
-                    }
-                }
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .shadow(
-            color: Color.black.opacity(isFullBleed ? 0 : (isOpen ? 0.34 : 0.16)),
-            radius: isFullBleed ? 0 : (isOpen ? 22 : 4),
-            y: isFullBleed ? 0 : (isOpen ? 10 : 2)
-        )
+        let f = min(max(featherAmount, 0), 1)
+        // Continuous gradient mask: smoothly transitions between full-bleed bottom feather (f=1)
+        // and solid rounded artwork (f=0) so switching to Lyrics/MiniPlayer never flashes a sharp cut.
+        ArtworkImageView(candidates: candidates, size: nil, cornerRadius: 0)
+            .frame(width: width, height: height)
+            .scaleEffect(f > 0.5 && isPlaying ? 1.03 : 1.0)
+            .frame(width: width, height: height)
+            .clipped()
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0.0),
+                        .init(color: .black, location: 0.50),
+                        .init(color: .black.opacity(1.0 - 0.16 * f), location: 0.62),
+                        .init(color: .black.opacity(1.0 - 0.54 * f), location: 0.74),
+                        .init(color: .black.opacity(1.0 - 0.86 * f), location: 0.86),
+                        .init(color: .black.opacity(1.0 - 1.0 * f), location: 1.0)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .shadow(
+                color: Color.black.opacity(f > 0.5 ? 0 : (isOpen ? 0.34 : 0.16)),
+                radius: f > 0.5 ? 0 : (isOpen ? 22 : 4),
+                y: f > 0.5 ? 0 : (isOpen ? 10 : 2)
+            )
     }
 }
 

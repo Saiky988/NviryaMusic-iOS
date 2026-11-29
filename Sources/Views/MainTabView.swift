@@ -4,7 +4,6 @@ struct MainTabView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
-    @State private var miniArtworkFrame: CGRect = .zero
 
     var body: some View {
         // TabView MUST be the direct root view so UIKit promotes UITabBarController
@@ -36,24 +35,10 @@ struct MainTabView: View {
                 .tag(3)
         }
         .tint(Brand.accent)
-        .overlay(alignment: .bottom) {
-            if player.currentTrack != nil && !keyboard.isVisible {
-                MiniPlayerBar()
-                    .padding(.bottom, 56)
-                    .opacity(player.isShowingNowPlaying ? 0 : 1)
-                    .allowsHitTesting(!player.isShowingNowPlaying)
-            }
-        }
-        .onPreferenceChange(MiniArtworkFrameKey.self) { frame in
-            if frame.width > 0 && frame.height > 0 {
-                miniArtworkFrame = frame
-            }
-        }
         .overlay {
             if player.currentTrack != nil {
                 NowPlayingOverlayHost(
-                    miniArtworkFrame: miniArtworkFrame,
-                    hideMiniArtwork: keyboard.isVisible && !player.isShowingNowPlaying
+                    hideWhenCollapsed: keyboard.isVisible && !player.isShowingNowPlaying
                 )
                 .ignoresSafeArea()
             }
