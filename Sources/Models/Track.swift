@@ -3,7 +3,8 @@ import SwiftUI
 import UIKit
 
 enum Brand {
-    static let accent = Color(red: 0.98, green: 0.18, blue: 0.28)
+    // #1D4ED8
+    static let accent = Color(red: 29.0 / 255.0, green: 78.0 / 255.0, blue: 216.0 / 255.0)
 }
 
 enum ArtworkDisplayStyle: String, CaseIterable, Identifiable {

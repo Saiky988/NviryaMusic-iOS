@@ -4,7 +4,7 @@ import CoreImage.CIFilterBuiltins
 import PhotosUI
 import SwiftUI
 
-// MARK: - Top-Right Apple Music-Style Account Avatar Button
+// MARK: - Inline Apple Music-Style Account Avatar Button (Sits Level with Large Title)
 
 struct AccountAvatarButton: View {
     @EnvironmentObject private var account: AccountManager
@@ -17,21 +17,21 @@ struct AccountAvatarButton: View {
         } label: {
             if let user = account.currentUser {
                 if let avatar = user.avatarURL, let url = URL(string: avatar) {
-                    ArtworkImageView(candidates: [url], size: 32, cornerRadius: 16)
+                    ArtworkImageView(candidates: [url], size: 34, cornerRadius: 17)
                         .overlay(
                             Circle()
                                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
                         )
                 } else {
                     Text(user.initials)
-                        .font(.caption.weight(.bold))
+                        .font(.footnote.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 34)
                         .background(Color(uiColor: .systemGray2), in: Circle())
                 }
             } else {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 24, weight: .regular))
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 32, weight: .regular))
                     .foregroundStyle(Brand.accent)
             }
         }
@@ -40,27 +40,20 @@ struct AccountAvatarButton: View {
     }
 }
 
-// MARK: - Main Account Sheet (Apple Music Account Style)
+// MARK: - Main Account Sheet (All Sub-Flows Use NavigationLink Push — Zero Nested-Sheet Drop Bug)
 
 struct AccountView: View {
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showAuthSheet: Bool = false
-    @State private var authStartsInRegister: Bool = false
-    @State private var showQuickPairReceiveSheet: Bool = false
-    @State private var showApproveDeviceSheet: Bool = false
-    @State private var showEditProfileSheet: Bool = false
-    @State private var showServerEditor: Bool = false
-    @State private var serverDraftURL: String = ""
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.2.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "52"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.3.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "53"
         return "v\(short) (\(build))"
     }
 
@@ -73,7 +66,7 @@ struct AccountView: View {
                     signedOutSections
                 }
 
-                serverAndVersionSection
+                aboutSection
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Account")
@@ -86,35 +79,6 @@ struct AccountView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Brand.accent)
                 }
-            }
-            .sheet(isPresented: $showAuthSheet) {
-                AuthFormSheet(initialRegisterMode: authStartsInRegister)
-            }
-            .sheet(isPresented: $showQuickPairReceiveSheet) {
-                QuickPairReceiveSheet()
-            }
-            .sheet(isPresented: $showApproveDeviceSheet) {
-                ApproveDevicePairingSheet()
-            }
-            .sheet(isPresented: $showEditProfileSheet) {
-                EditProfileSheet()
-            }
-            .alert("Sync Server URL", isPresented: $showServerEditor) {
-                TextField("https://api.nvirya.com", text: $serverDraftURL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Save") {
-                    let trimmed = serverDraftURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty {
-                        account.apiBaseURL = trimmed
-                    }
-                }
-                Button("Reset Default") {
-                    account.apiBaseURL = "https://api.nvirya.com"
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Self-hosted Nvirya Music Sync API endpoint.")
             }
             .confirmationDialog(
                 "Sign Out of Nvirya Cloud?",
@@ -152,6 +116,7 @@ struct AccountView: View {
                 }
             }
         }
+        .tint(Brand.accent)
     }
 
     // MARK: - Signed-Out Sections
@@ -159,43 +124,70 @@ struct AccountView: View {
     @ViewBuilder
     private var signedOutSections: some View {
         Section {
-            VStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.system(size: 46, weight: .light))
-                    .foregroundStyle(Brand.accent)
-                    .padding(.top, 6)
+            VStack(spacing: 16) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Brand.accent, Brand.accent.opacity(0.76)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 60, height: 60)
+                        .shadow(color: Brand.accent.opacity(0.28), radius: 10, y: 4)
+
+                    Image(systemName: "music.note")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Color.white)
+                }
+                .padding(.top, 6)
 
                 VStack(spacing: 5) {
                     Text("Nvirya Cloud Sync")
                         .font(.title3.bold())
                         .foregroundStyle(Color.primary)
 
-                    Text("Optional free sync for favorites, playlists & settings across iOS, Android & Windows.")
+                    Text("Sync favorites, playlists, and listening history across iOS, Android, and Windows.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
 
                 VStack(spacing: 10) {
-                    Button {
-                        authStartsInRegister = false
-                        showAuthSheet = true
+                    NavigationLink {
+                        AuthFormView(initialRegisterMode: false)
                     } label: {
-                        Text("Sign In / Create Account")
+                        Text("Sign In")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .frame(height: 46)
                             .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
 
-                    Button {
-                        showQuickPairReceiveSheet = true
+                    NavigationLink {
+                        AuthFormView(initialRegisterMode: true)
                     } label: {
-                        Label("Quick Pair (QR / Code)", systemImage: "qrcode")
+                        Text("Create Account")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Brand.accent)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(
+                                Brand.accent.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    NavigationLink {
+                        QuickPairReceiveView()
+                    } label: {
+                        Label("Quick Pair with QR or Code", systemImage: "qrcode")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color.primary)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(
@@ -205,12 +197,12 @@ struct AccountView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.top, 4)
+                .padding(.top, 2)
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
         } footer: {
-            Text("Nvirya Music is local-first. You can skip signing in and use the app offline indefinitely.")
+            Text("Nvirya Music is local-first. Signing in is completely optional.")
         }
     }
 
@@ -218,7 +210,6 @@ struct AccountView: View {
 
     @ViewBuilder
     private func signedInSections(user: NviryaUser) -> some View {
-        // Profile Header Card (matching Apple Music Account card)
         Section {
             HStack(spacing: 14) {
                 PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
@@ -256,11 +247,14 @@ struct AccountView: View {
 
                 Spacer()
 
-                Button("Edit") {
-                    showEditProfileSheet = true
+                NavigationLink {
+                    EditProfileView()
+                } label: {
+                    Text("Edit")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Brand.accent)
                 }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Brand.accent)
+                .buttonStyle(.plain)
             }
             .padding(.vertical, 4)
         }
@@ -269,7 +263,7 @@ struct AccountView: View {
             Section {
                 Label(err, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
-                    .foregroundStyle(Brand.accent)
+                    .foregroundStyle(.red)
             }
         }
 
@@ -281,7 +275,6 @@ struct AccountView: View {
             }
         }
 
-        // Cloud Sync Card
         Section("Cloud Sync") {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
@@ -323,17 +316,15 @@ struct AccountView: View {
             .padding(.vertical, 2)
         }
 
-        // Cross-Device Pairing (Approve Flow)
         Section("Cross-Device Pairing") {
-            Button {
-                showApproveDeviceSheet = true
+            NavigationLink {
+                ApproveDevicePairingView()
             } label: {
                 Label("Link Another Device (Scan QR / Code)", systemImage: "qrcode.viewfinder")
                     .foregroundStyle(Brand.accent)
             }
         }
 
-        // Linked Devices List
         Section("Linked Devices") {
             if account.sessions.isEmpty {
                 HStack {
@@ -388,7 +379,6 @@ struct AccountView: View {
             }
         }
 
-        // Sign Out
         Section {
             Button(role: .destructive) {
                 showSignOutConfirm = true
@@ -399,29 +389,10 @@ struct AccountView: View {
         }
     }
 
-    // MARK: - Server & App Version Footer Section
+    // MARK: - About Section
 
-    private var serverAndVersionSection: some View {
-        Section("App & Sync Server") {
-            Button {
-                serverDraftURL = account.apiBaseURL
-                showServerEditor = true
-            } label: {
-                HStack {
-                    Text("Sync Server")
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                    Text(account.apiBaseURL.replacingOccurrences(of: "https://", with: ""))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .buttonStyle(.plain)
-
+    private var aboutSection: some View {
+        Section {
             HStack {
                 Text("App Version")
                     .foregroundStyle(Color.primary)
@@ -443,9 +414,15 @@ struct AccountView: View {
     }
 }
 
-// MARK: - Sign In / Create Account Sheet
+// MARK: - Native iOS Sign In / Create Account Screen (NavigationLink Push — Never Auto-Dismisses)
 
-private struct AuthFormSheet: View {
+private struct AuthFormView: View {
+    private enum Field: Hashable {
+        case displayName
+        case username
+        case password
+    }
+
     let initialRegisterMode: Bool
 
     @EnvironmentObject private var account: AccountManager
@@ -455,7 +432,9 @@ private struct AuthFormSheet: View {
     @State private var displayName: String = ""
     @State private var username: String = ""
     @State private var password: String = ""
+    @State private var showPassword: Bool = false
     @State private var localError: String?
+    @FocusState private var focusedField: Field?
 
     private var isUsernameValid: Bool {
         let cleaned = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -472,79 +451,196 @@ private struct AuthFormSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("Mode", selection: $isRegister) {
-                        Text("Sign In").tag(false)
-                        Text("Create Account").tag(true)
+        ScrollView {
+            VStack(spacing: 24) {
+                // Hero Header
+                VStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Brand.accent, Brand.accent.opacity(0.72)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 68, height: 68)
+                            .shadow(color: Brand.accent.opacity(0.30), radius: 14, y: 6)
+
+                        Image(systemName: isRegister ? "person.badge.plus" : "music.note")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundStyle(Color.white)
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+
+                    VStack(spacing: 6) {
+                        Text(isRegister ? "Create Account" : "Welcome Back")
+                            .font(.title2.bold())
+                            .foregroundStyle(Color.primary)
+
+                        Text(isRegister
+                             ? "Create a free Nvirya ID to sync your library across devices."
+                             : "Sign in to sync your favorites, playlists, and history.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
                 }
+                .padding(.top, 16)
 
-                Section {
+                // Mode Switcher
+                Picker("Mode", selection: $isRegister) {
+                    Text("Sign In").tag(false)
+                    Text("Create Account").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+
+                // Native iOS Input Card
+                VStack(spacing: 14) {
                     if isRegister {
-                        TextField("Display Name", text: $displayName)
-                            .textContentType(.name)
+                        inputRow(icon: "person") {
+                            TextField("Display Name", text: $displayName)
+                                .textContentType(.name)
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .displayName)
+                                .onSubmit { focusedField = .username }
+                        }
                     }
 
-                    TextField("Username", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.username)
+                    inputRow(icon: "at") {
+                        TextField("Username", text: $username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .textContentType(.username)
+                            .submitLabel(.next)
+                            .focused($focusedField, equals: .username)
+                            .onSubmit { focusedField = .password }
 
-                    SecureField("Password (min 6 chars)", text: $password)
+                        if isRegister && !username.isEmpty {
+                            Image(systemName: isUsernameValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(isUsernameValid ? Color.green : Color.orange)
+                        }
+                    }
+
+                    inputRow(icon: "lock") {
+                        Group {
+                            if showPassword {
+                                TextField("Password", text: $password)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                            } else {
+                                SecureField("Password", text: $password)
+                            }
+                        }
                         .textContentType(isRegister ? .newPassword : .password)
-                } footer: {
-                    if isRegister {
-                        Text("No email required. Username uses 3-24 lowercase letters, numbers, underscores, or dots. Keep a local backup if you forget your password.")
-                    } else {
-                        Text("Sign in with your Nvirya Music username and password.")
+                        .submitLabel(.go)
+                        .focused($focusedField, equals: .password)
+                        .onSubmit {
+                            if canSubmit { submit() }
+                        }
+
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 20)
 
                 if let localError {
-                    Section {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.footnote)
                         Text(localError)
                             .font(.footnote)
-                            .foregroundStyle(Brand.accent)
+                            .multilineTextAlignment(.leading)
                     }
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 20)
                 }
 
-                Section {
+                // Primary Action Button
+                VStack(spacing: 12) {
                     Button {
                         submit()
                     } label: {
-                        HStack {
-                            Spacer()
+                        HStack(spacing: 8) {
                             if account.isBusy {
                                 ProgressView()
+                                    .tint(.white)
                             } else {
                                 Text(isRegister ? "Create Account" : "Sign In")
                                     .font(.headline)
                             }
-                            Spacer()
                         }
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(
+                            canSubmit ? Brand.accent : Brand.accent.opacity(0.38),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
                     }
+                    .buttonStyle(.plain)
                     .disabled(!canSubmit)
+
+                    Text(isRegister
+                         ? "No email required. Username uses 3-24 lowercase letters, numbers, underscores, or dots."
+                         : "Keep a local backup if you forget your password.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
                 }
+                .padding(.horizontal, 20)
             }
-            .navigationTitle(isRegister ? "Create Account" : "Sign In")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
-            .onAppear {
-                isRegister = initialRegisterMode
-            }
+            .padding(.bottom, 32)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(isRegister ? "Create Account" : "Sign In")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            isRegister = initialRegisterMode
+        }
+        .onChange(of: isRegister) { _ in
+            localError = nil
         }
     }
 
+    private func inputRow<Content: View>(icon: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+
+            content()
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+        )
+    }
+
     private func submit() {
+        focusedField = nil
         localError = nil
         Task {
             do {
@@ -562,9 +658,9 @@ private struct AuthFormSheet: View {
     }
 }
 
-// MARK: - Edit Profile & Change Password Sheet
+// MARK: - Edit Profile & Change Password View
 
-private struct EditProfileSheet: View {
+private struct EditProfileView: View {
     @EnvironmentObject private var account: AccountManager
     @Environment(\.dismiss) private var dismiss
 
@@ -575,47 +671,42 @@ private struct EditProfileSheet: View {
     @State private var localError: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Profile") {
-                    TextField("Display Name", text: $displayName)
-                    TextField("Username", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
+        Form {
+            Section("Profile") {
+                TextField("Display Name", text: $displayName)
+                TextField("Username", text: $username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
 
-                Section("Change Password (Optional)") {
-                    SecureField("Current Password", text: $currentPassword)
-                    SecureField("New Password (min 6 chars)", text: $newPassword)
-                }
+            Section("Change Password (Optional)") {
+                SecureField("Current Password", text: $currentPassword)
+                SecureField("New Password (min 6 chars)", text: $newPassword)
+            }
 
-                if let localError {
-                    Section {
-                        Text(localError)
-                            .font(.footnote)
-                            .foregroundStyle(Brand.accent)
-                    }
+            if let localError {
+                Section {
+                    Text(localError)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Edit Profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("Cancel") { dismiss() }
+        }
+        .navigationTitle("Edit Profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("Save") {
+                    saveChanges()
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Save") {
-                        saveChanges()
-                    }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
-                    .disabled(account.isBusy || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Brand.accent)
+                .disabled(account.isBusy || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .onAppear {
-                displayName = account.currentUser?.displayName ?? ""
-                username = account.currentUser?.username ?? ""
-            }
+        }
+        .onAppear {
+            displayName = account.currentUser?.displayName ?? ""
+            username = account.currentUser?.username ?? ""
         }
     }
 
@@ -638,9 +729,9 @@ private struct EditProfileSheet: View {
     }
 }
 
-// MARK: - Quick Pair Receive Sheet (Displays QR + NVIR-XXXX & Polls Automatically)
+// MARK: - Quick Pair Receive View (QR + NVIR-XXXX + Automatic Polling)
 
-private struct QuickPairReceiveSheet: View {
+private struct QuickPairReceiveView: View {
     @EnvironmentObject private var account: AccountManager
     @Environment(\.dismiss) private var dismiss
 
@@ -650,78 +741,71 @@ private struct QuickPairReceiveSheet: View {
     @State private var pollTask: Task<Void, Never>?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 22) {
-                Spacer(minLength: 10)
+        VStack(spacing: 22) {
+            Spacer(minLength: 10)
 
-                if let pairing {
-                    if let qrImage = generateQRCode(from: pairing.qrPayload) {
-                        Image(uiImage: qrImage)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 210, height: 210)
-                            .padding(16)
-                            .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.10), radius: 12, y: 4)
-                    }
-
-                    VStack(spacing: 6) {
-                        Text(pairing.userCode)
-                            .font(.system(size: 30, weight: .bold, design: .monospaced))
-                            .foregroundStyle(Color.primary)
-
-                        Text("Scan this QR code or enter the code on a signed-in device.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 28)
-                    }
-
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Waiting for approval · \(Track.formatTime(Double(max(remainingSeconds, 0))))")
-                            .font(.footnote.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
-                } else if let errorText {
-                    VStack(spacing: 12) {
-                        Image(systemName: "wifi.exclamationmark")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                        Text(errorText)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
-                        Button("Try Again") {
-                            startPairingFlow()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Brand.accent)
-                    }
-                } else {
-                    ProgressView("Generating pairing code...")
+            if let pairing {
+                if let qrImage = generateQRCode(from: pairing.qrPayload) {
+                    Image(uiImage: qrImage)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 210, height: 210)
+                        .padding(16)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.10), radius: 12, y: 4)
                 }
 
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("Quick Pair")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Cancel") { dismiss() }
+                VStack(spacing: 6) {
+                    Text(pairing.userCode)
+                        .font(.system(size: 30, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.primary)
+
+                    Text("Scan this QR code or enter the code on a signed-in device.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
                 }
+
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Waiting for approval · \(Track.formatTime(Double(max(remainingSeconds, 0))))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+            } else if let errorText {
+                VStack(spacing: 12) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.largeTitle)
+                        .foregroundStyle(.secondary)
+                    Text(errorText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    Button("Try Again") {
+                        startPairingFlow()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Brand.accent)
+                }
+            } else {
+                ProgressView("Generating pairing code...")
             }
-            .onAppear { startPairingFlow() }
-            .onDisappear { pollTask?.cancel() }
+
+            Spacer()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Quick Pair")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { startPairingFlow() }
+        .onDisappear { pollTask?.cancel() }
     }
 
     private func startPairingFlow() {
@@ -771,9 +855,9 @@ private struct QuickPairReceiveSheet: View {
     }
 }
 
-// MARK: - Approve Another Device Sheet (Native QR Scanner + Manual Code)
+// MARK: - Approve Another Device View (Native QR Scanner + Manual Code)
 
-private struct ApproveDevicePairingSheet: View {
+private struct ApproveDevicePairingView: View {
     @EnvironmentObject private var account: AccountManager
     @Environment(\.dismiss) private var dismiss
 
@@ -785,95 +869,88 @@ private struct ApproveDevicePairingSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                ZStack {
-                    QRScannerCameraView { scanned in
-                        handleScannedOrEnteredCode(scanned)
-                    }
-                    .frame(height: 270)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.75), lineWidth: 2)
-                        .frame(width: 180, height: 180)
-                        .allowsHitTesting(false)
+        VStack(spacing: 18) {
+            ZStack {
+                QRScannerCameraView { scanned in
+                    handleScannedOrEnteredCode(scanned)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .frame(height: 270)
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Or Enter Pairing Code")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.75), lineWidth: 2)
+                    .frame(width: 180, height: 180)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
 
-                    HStack(spacing: 10) {
-                        TextField("NVIR-XXXX", text: $manualCode)
-                            .font(.body.monospaced())
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Or Enter Pairing Code")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
 
-                        Button {
-                            handleScannedOrEnteredCode(manualCode)
-                        } label: {
-                            if isProcessing {
-                                ProgressView()
-                                    .frame(width: 72, height: 44)
-                            } else {
-                                Text("Continue")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.white)
-                                    .frame(width: 86, height: 44)
-                                    .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
+                HStack(spacing: 10) {
+                    TextField("NVIR-XXXX", text: $manualCode)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                    Button {
+                        handleScannedOrEnteredCode(manualCode)
+                    } label: {
+                        if isProcessing {
+                            ProgressView()
+                                .frame(width: 86, height: 44)
+                        } else {
+                            Text("Continue")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 86, height: 44)
+                                .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isProcessing || manualCode.trimmingCharacters(in: .whitespacesAndNewlines).count < 4)
                     }
-                }
-                .padding(.horizontal, 20)
-
-                if let errorText {
-                    Text(errorText)
-                        .font(.footnote)
-                        .foregroundStyle(Brand.accent)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                }
-
-                if let feedbackMessage {
-                    Label(feedbackMessage, systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.green)
-                }
-
-                Spacer()
-            }
-            .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Link Device")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { dismiss() }
+                    .buttonStyle(.plain)
+                    .disabled(isProcessing || manualCode.trimmingCharacters(in: .whitespacesAndNewlines).count < 4)
                 }
             }
-            .alert(
-                "Approve Login?",
-                isPresented: $showApproveAlert,
-                presenting: pendingLookup
-            ) { info in
-                Button("Approve") {
-                    confirmApproval(code: info.userCode)
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingLookup = nil
-                }
-            } message: { info in
-                Text("Approve login for \(info.deviceName) (\(info.platform.uppercased()))?")
+            .padding(.horizontal, 20)
+
+            if let errorText {
+                Text(errorText)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
             }
+
+            if let feedbackMessage {
+                Label(feedbackMessage, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.green)
+            }
+
+            Spacer()
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle("Link Device")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(
+            "Approve Login?",
+            isPresented: $showApproveAlert,
+            presenting: pendingLookup
+        ) { info in
+            Button("Approve") {
+                confirmApproval(code: info.userCode)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingLookup = nil
+            }
+        } message: { info in
+            Text("Approve login for \(info.deviceName) (\(info.platform.uppercased()))?")
         }
     }
 

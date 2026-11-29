@@ -9,11 +9,37 @@ struct DiscoverView: View {
     @State private var errorMessage: String?
     @State private var navigationPath = NavigationPath()
     @State private var showAccountSheet: Bool = false
+    @State private var showInlineNavTitle: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 28) {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    HStack(alignment: .center) {
+                        Text("Discover")
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        AccountAvatarButton {
+                            showAccountSheet = true
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onChange(of: geo.frame(in: .named("discoverScroll")).minY) { y in
+                                    let shouldShow = y < -26
+                                    if shouldShow != showInlineNavTitle {
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            showInlineNavTitle = shouldShow
+                                        }
+                                    }
+                                }
+                        }
+                    )
+
                     if !quickNavs.isEmpty {
                         quickNavPills
                     }
@@ -68,16 +94,10 @@ struct DiscoverView: View {
                 .padding(.top, 8)
                 .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
+            .coordinateSpace(name: "discoverScroll")
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Discover")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    AccountAvatarButton {
-                        showAccountSheet = true
-                    }
-                }
-            }
+            .navigationTitle(showInlineNavTitle ? "Discover" : "")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
             }

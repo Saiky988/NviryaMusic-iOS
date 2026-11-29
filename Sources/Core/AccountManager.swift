@@ -29,12 +29,7 @@ final class AccountManager: ObservableObject {
     @Published private(set) var sessions: [DeviceSession] = []
     @Published var errorMessage: String?
 
-    @Published var apiBaseURL: String {
-        didSet {
-            let cleaned = apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            UserDefaults.standard.set(cleaned, forKey: Self.baseURLKey)
-        }
-    }
+
 
     var isSignedIn: Bool { currentUser != nil && authToken != nil }
 
@@ -47,7 +42,6 @@ final class AccountManager: ObservableObject {
     private static let keychainAccount = "session_token"
     private static let cachedUserKey = "nvirya_cached_user_json"
     private static let lastSyncDateKey = "nvirya_last_sync_date"
-    private static let baseURLKey = "nvirya_sync_api_base_url"
     private static let defaultBaseURL = "https://api.nvirya.com"
 
     init(library: LibraryStore) {
@@ -57,8 +51,7 @@ final class AccountManager: ObservableObject {
         config.timeoutIntervalForResource = 30
         self.session = URLSession(configuration: config)
 
-        let savedURL = UserDefaults.standard.string(forKey: Self.baseURLKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.apiBaseURL = (savedURL?.isEmpty == false) ? savedURL! : Self.defaultBaseURL
+
         self.authToken = Self.readKeychainToken()
         self.currentUser = Self.readCachedUser()
         if let ts = UserDefaults.standard.object(forKey: Self.lastSyncDateKey) as? Double, ts > 0 {
@@ -497,7 +490,7 @@ final class AccountManager: ObservableObject {
     }
 
     private func buildURL(path: String) throws -> URL {
-        let base = apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let base = Self.defaultBaseURL
         guard !base.isEmpty, let url = URL(string: base + path) else {
             throw AccountError.invalidURL
         }

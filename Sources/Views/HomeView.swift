@@ -13,11 +13,37 @@ struct HomeView: View {
     @State private var errorMessage: String?
     @State private var navigationPath = NavigationPath()
     @State private var showAccountSheet: Bool = false
+    @State private var showInlineNavTitle: Bool = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 26) {
+                LazyVStack(alignment: .leading, spacing: 24) {
+                    HStack(alignment: .center) {
+                        Text("Home")
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        AccountAvatarButton {
+                            showAccountSheet = true
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onChange(of: geo.frame(in: .named("homeScroll")).minY) { y in
+                                    let shouldShow = y < -26
+                                    if shouldShow != showInlineNavTitle {
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            showInlineNavTitle = shouldShow
+                                        }
+                                    }
+                                }
+                        }
+                    )
+
                     if !chips.isEmpty {
                         moodChipsBar
                     }
@@ -76,16 +102,10 @@ struct HomeView: View {
                 .padding(.top, 6)
                 .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
+            .coordinateSpace(name: "homeScroll")
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    AccountAvatarButton {
-                        showAccountSheet = true
-                    }
-                }
-            }
+            .navigationTitle(showInlineNavTitle ? "Home" : "")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
             }
