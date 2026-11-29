@@ -40,7 +40,7 @@ struct MainTabView: View {
             if player.currentTrack != nil && !keyboard.isVisible {
                 MiniPlayerBar()
                     .padding(.bottom, 56)
-                    .scaleEffect(player.isShowingNowPlaying ? 0.94 : 1.0)
+                    .scaleEffect(player.isShowingNowPlaying ? 0.92 : 1.0)
                     .opacity(player.isShowingNowPlaying ? 0 : 1)
                     .allowsHitTesting(!player.isShowingNowPlaying)
             }
@@ -50,17 +50,22 @@ struct MainTabView: View {
                 NowPlayingSheet(
                     dragProgress: $nowPlayingDragProgress,
                     onDismiss: {
-                        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                        withAnimation(.spring(response: 0.40, dampingFraction: 0.88)) {
                             player.isShowingNowPlaying = false
                             nowPlayingDragProgress = 0
                         }
                     }
                 )
                 .ignoresSafeArea()
-                .transition(.move(edge: .bottom))
+                .transition(
+                    .asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.96, anchor: .bottom)),
+                        removal: .move(edge: .bottom)
+                    )
+                )
             }
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.isShowingNowPlaying)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
         .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
     }
