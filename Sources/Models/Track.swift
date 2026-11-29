@@ -140,12 +140,20 @@ struct Playlist: Identifiable, Codable, Hashable {
     let id: UUID
     var name: String
     var tracks: [Track]
+    var customCoverFilename: String?
     let createdAt: Date
 
-    init(id: UUID = UUID(), name: String, tracks: [Track] = [], createdAt: Date = Date()) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        tracks: [Track] = [],
+        customCoverFilename: String? = nil,
+        createdAt: Date = Date()
+    ) {
         self.id = id
         self.name = name
         self.tracks = tracks
+        self.customCoverFilename = customCoverFilename
         self.createdAt = createdAt
     }
 }

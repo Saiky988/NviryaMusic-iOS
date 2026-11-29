@@ -5,13 +5,11 @@ struct MainTabView: View {
     @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
     @State private var nowPlayingDragProgress: CGFloat = 0
-    @Namespace private var artworkMorphNS
 
     var body: some View {
-        // TabView MUST be the direct root view (never wrapped inside a safe-area-bounded ZStack)
-        // so UIKit promotes UITabBarController to span the full physical screen and lets native
-        // frosted glass UINavigationBar & UITabBar bleed edge-to-edge behind the status bar
-        // and home indicator with zero white safe-area strips.
+        // TabView MUST be the direct root view so UIKit promotes UITabBarController
+        // to span the full physical screen and native frosted glass headers & tab bars
+        // bleed edge-to-edge behind the status bar and home indicator.
         TabView(selection: $selectedTab) {
             HomeView()
                 .tabItem {
@@ -40,8 +38,9 @@ struct MainTabView: View {
         .tint(Brand.accent)
         .overlay(alignment: .bottom) {
             if player.currentTrack != nil && !keyboard.isVisible {
-                MiniPlayerBar(artworkNamespace: artworkMorphNS)
+                MiniPlayerBar()
                     .padding(.bottom, 56)
+                    .scaleEffect(player.isShowingNowPlaying ? 0.94 : 1.0)
                     .opacity(player.isShowingNowPlaying ? 0 : 1)
                     .allowsHitTesting(!player.isShowingNowPlaying)
             }
@@ -49,20 +48,19 @@ struct MainTabView: View {
         .overlay {
             if player.isShowingNowPlaying {
                 NowPlayingSheet(
-                    artworkNamespace: artworkMorphNS,
                     dragProgress: $nowPlayingDragProgress,
                     onDismiss: {
-                        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
                             player.isShowingNowPlaying = false
                             nowPlayingDragProgress = 0
                         }
                     }
                 )
                 .ignoresSafeArea()
-                .transition(.opacity)
+                .transition(.move(edge: .bottom))
             }
         }
-        .animation(.spring(response: 0.44, dampingFraction: 0.86), value: player.isShowingNowPlaying)
+        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
         .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
     }

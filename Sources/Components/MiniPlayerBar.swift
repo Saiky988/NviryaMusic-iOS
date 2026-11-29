@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct MiniPlayerBar: View {
-    let artworkNamespace: Namespace.ID
-
     @EnvironmentObject private var player: AudioPlayerManager
     @Environment(\.colorScheme) private var colorScheme
     @State private var dragOffset: CGFloat = 0
@@ -11,11 +9,6 @@ struct MiniPlayerBar: View {
         if let track = player.currentTrack {
             HStack(spacing: 12) {
                 ArtworkImageView(candidates: track.highResArtworkCandidates, size: 40, cornerRadius: 8)
-                    .matchedGeometryEffect(
-                        id: "nowPlayingArtwork",
-                        in: artworkNamespace,
-                        isSource: !player.isShowingNowPlaying
-                    )
                     .shadow(color: Color.black.opacity(0.16), radius: 4, y: 2)
 
                 VStack(alignment: .leading, spacing: 1) {
@@ -93,7 +86,7 @@ struct MiniPlayerBar: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .onTapGesture {
                 Haptics.light()
-                withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
                     player.isShowingNowPlaying = true
                 }
             }
@@ -107,7 +100,7 @@ struct MiniPlayerBar: View {
                     .onEnded { value in
                         if value.translation.height < -24 {
                             Haptics.light()
-                            withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+                            withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
                                 player.isShowingNowPlaying = true
                             }
                         }

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 @MainActor
 final class LibraryStore: ObservableObject {
@@ -90,7 +91,60 @@ final class LibraryStore: ObservableObject {
     }
 
     func deletePlaylist(id: UUID) {
+        if let pl = playlists.first(where: { $0.id == id }), let fname = pl.customCoverFilename {
+            try? FileManager.default.removeItem(at: coversDirectoryURL.appendingPathComponent(fname))
+        }
         playlists.removeAll { $0.id == id }
+        scheduleSave()
+    }
+
+    private var coversDirectoryURL: URL {
+        let dir = fileURL.deletingLastPathComponent().appendingPathComponent("playlist_covers", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func playlistCoverImage(for playlist: Playlist) -> UIImage? {
+        guard let fname = playlist.customCoverFilename else { return nil }
+        let url = coversDirectoryURL.appendingPathComponent(fname)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    func setPlaylistCover(id: UUID, imageData: Data) {
+        guard let idx = playlists.firstIndex(where: { $0.id == id }),
+              let rawImage = UIImage(data: imageData) else { return }
+
+        let maxDim: CGFloat = 800
+        let size = rawImage.size
+        let scale = min(1.0, maxDim / max(size.width, size.height, 1))
+        let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let resized = renderer.image { _ in
+            rawImage.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+
+        guard let jpeg = resized.jpegData(compressionQuality: 0.85) else { return }
+        let fname = "\(id.uuidString).jpg"
+        let dest = coversDirectoryURL.appendingPathComponent(fname)
+        try? jpeg.write(to: dest, options: [.atomic])
+        playlists[idx].customCoverFilename = fname
+        scheduleSave()
+    }
+
+    func removePlaylistCover(id: UUID) {
+        guard let idx = playlists.firstIndex(where: { $0.id == id }) else { return }
+        if let fname = playlists[idx].customCoverFilename {
+            try? FileManager.default.removeItem(at: coversDirectoryURL.appendingPathComponent(fname))
+        }
+        playlists[idx].customCoverFilename = nil
+        scheduleSave()
+    }
+
+    func removeTrack(trackId: String, fromPlaylist playlistId: UUID) {
+        guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+        playlists[idx].tracks.removeAll { $0.id == trackId }
         scheduleSave()
     }
 

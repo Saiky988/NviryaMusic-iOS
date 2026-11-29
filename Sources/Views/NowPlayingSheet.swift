@@ -12,7 +12,6 @@ struct NowPlayingSheet: View {
         case queue
     }
 
-    let artworkNamespace: Namespace.ID
     @Binding var dragProgress: CGFloat
     let onDismiss: () -> Void
 
@@ -329,11 +328,6 @@ struct NowPlayingSheet: View {
         }
         .frame(width: heroWidth, height: heroHeight)
         .clipped()
-        .matchedGeometryEffect(
-            id: "nowPlayingArtwork",
-            in: artworkNamespace,
-            isSource: player.isShowingNowPlaying
-        )
         .offset(x: horizontalSwipeOffset * 0.35)
         .animation(.spring(response: 0.56, dampingFraction: 0.84), value: player.isPlaying)
     }
@@ -357,11 +351,6 @@ struct NowPlayingSheet: View {
                 Spacer(minLength: 8)
 
                 ArtworkImageView(candidates: artworkCandidates, size: maxSide, cornerRadius: 16)
-                    .matchedGeometryEffect(
-                        id: "nowPlayingArtwork",
-                        in: artworkNamespace,
-                        isSource: player.isShowingNowPlaying
-                    )
                     .scaleEffect(player.isPlaying ? 1.0 : 0.86)
                     .offset(x: horizontalSwipeOffset * 0.45)
                     .shadow(
@@ -504,11 +493,6 @@ struct NowPlayingSheet: View {
     private var compactHeader: some View {
         HStack(spacing: 12) {
             ArtworkImageView(candidates: artworkCandidates, size: 50, cornerRadius: 8)
-                .matchedGeometryEffect(
-                    id: "nowPlayingArtwork",
-                    in: artworkNamespace,
-                    isSource: player.isShowingNowPlaying
-                )
                 .shadow(color: Color.black.opacity(0.28), radius: 8, y: 3)
 
             VStack(alignment: .leading, spacing: 2) {
