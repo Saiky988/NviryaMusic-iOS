@@ -42,6 +42,14 @@ struct NowPlayingOverlayHost: View {
     /// the card ALWAYS snaps cleanly back and can never get stuck halfway.
     @GestureState private var isSheetDragging: Bool = false
 
+    private static var currentWindowSafeAreaInsets: UIEdgeInsets {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let keyWindow = scenes
+            .flatMap(\.windows)
+            .first(where: { $0.isKeyWindow }) ?? scenes.first?.windows.first
+        return keyWindow?.safeAreaInsets ?? .zero
+    }
+
     private var artworkStyle: ArtworkDisplayStyle {
         ArtworkDisplayStyle(rawValue: artworkStyleRaw) ?? .fullBleed
     }
@@ -65,8 +73,9 @@ struct NowPlayingOverlayHost: View {
         GeometryReader { screenGeo in
             let W = screenGeo.size.width
             let H = screenGeo.size.height
-            let safeTop = screenGeo.safeAreaInsets.top
-            let safeBottom = screenGeo.safeAreaInsets.bottom
+            let windowInsets = Self.currentWindowSafeAreaInsets
+            let safeTop = max(screenGeo.safeAreaInsets.top, windowInsets.top)
+            let safeBottom = max(screenGeo.safeAreaInsets.bottom, windowInsets.bottom)
             let isOpen = player.isShowingNowPlaying
 
             // MiniPlayer pill geometry (floats 7pt above the 49pt native TabBar)

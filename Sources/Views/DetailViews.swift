@@ -67,7 +67,11 @@ struct BrowseSectionView: View {
                 if let moreId = section.moreBrowseId, !moreId.isEmpty {
                     Button {
                         Haptics.light()
-                        onNavigate(.category(browseId: moreId, params: section.moreParams, title: section.title))
+                        if moreId.hasPrefix("VL") || moreId.hasPrefix("PL") || moreId.hasPrefix("OLAK") || moreId.hasPrefix("RDCLAK") || moreId.hasPrefix("MPREb") {
+                            onNavigate(.album(browseId: moreId, title: section.title, thumbnailURL: section.items.first?.thumbnailURL))
+                        } else {
+                            onNavigate(.category(browseId: moreId, params: section.moreParams, title: section.title))
+                        }
                     } label: {
                         HStack(spacing: 4) {
                             Text(section.title)

@@ -891,7 +891,8 @@ actor InnerTubeService {
                 }
                 return
             }
-            if let shelf = dict["musicShelfRenderer"] as? [String: Any] {
+            if let shelf = (dict["musicShelfRenderer"] as? [String: Any])
+                ?? (dict["musicPlaylistShelfRenderer"] as? [String: Any]) {
                 if let section = parseMusicShelf(shelf, index: sections.count) {
                     sections.append(section)
                 }
