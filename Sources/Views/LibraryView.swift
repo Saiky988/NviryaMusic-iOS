@@ -7,6 +7,8 @@ struct LibraryView: View {
 
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
+    @State private var showAccountSheet: Bool = false
+    @State private var showInlineNavTitle: Bool = false
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 16),
@@ -17,6 +19,41 @@ struct LibraryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center, spacing: 14) {
+                        Text("Library")
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        Button {
+                            newPlaylistName = ""
+                            showNewPlaylistAlert = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Brand.accent)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+
+                        AccountAvatarButton {
+                            showAccountSheet = true
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 44)
+                    .padding(.bottom, 10)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onChange(of: geo.frame(in: .named("libraryScroll")).minY) { y in
+                                    let shouldShow = y < 12
+                                    if shouldShow != showInlineNavTitle {
+                                        showInlineNavTitle = shouldShow
+                                    }
+                                }
+                        }
+                    )
+
                     VStack(spacing: 0) {
                         NavigationLink {
                             PlaylistsListView()
@@ -174,18 +211,14 @@ struct LibraryView: View {
                 }
                 .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
+            .coordinateSpace(name: "libraryScroll")
+            .overlay(alignment: .top) {
+                FloatingGlassHeaderBar(title: "Library", isVisible: showInlineNavTitle)
+            }
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Library")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        newPlaylistName = ""
-                        showNewPlaylistAlert = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showAccountSheet) {
+                AccountView()
             }
             .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
                 TextField("Playlist name", text: $newPlaylistName)

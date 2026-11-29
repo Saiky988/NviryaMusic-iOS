@@ -17,6 +17,7 @@ struct SearchView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var suggestionTask: Task<Void, Never>?
     @State private var navigationPath = NavigationPath()
+    @State private var showAccountSheet: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     private let categoryColumns = [
@@ -33,6 +34,22 @@ struct SearchView: View {
     var body: some View {
         NavigationStack(path: $navigationPath) {
             VStack(spacing: 0) {
+                if !isSearchActive {
+                    HStack(alignment: .center) {
+                        Text("Search")
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        AccountAvatarButton {
+                            showAccountSheet = true
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 44)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+                }
+
                 searchHeaderBar
 
                 // Show Nvirya Music / Library scope picker ONLY while actively typing (before submit),
@@ -56,9 +73,10 @@ struct SearchView: View {
                 contentBody
             }
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle("Search")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar(isSearchActive ? .hidden : .visible, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showAccountSheet) {
+                AccountView()
+            }
             .navigationDestination(for: BrowseDestination.self) { dest in
                 BrowseDestinationView(destination: dest)
             }

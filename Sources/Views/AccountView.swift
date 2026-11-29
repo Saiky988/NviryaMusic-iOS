@@ -17,21 +17,21 @@ struct AccountAvatarButton: View {
         } label: {
             if let user = account.currentUser {
                 if let avatar = user.avatarURL, let url = URL(string: avatar) {
-                    ArtworkImageView(candidates: [url], size: 34, cornerRadius: 17)
+                    ArtworkImageView(candidates: [url], size: 28, cornerRadius: 14)
                         .overlay(
                             Circle()
                                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
                         )
                 } else {
                     Text(user.initials)
-                        .font(.footnote.weight(.bold))
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 28, height: 28)
                         .background(Color(uiColor: .systemGray2), in: Circle())
                 }
             } else {
                 Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 32, weight: .regular))
+                    .font(.system(size: 26, weight: .regular))
                     .foregroundStyle(Brand.accent)
             }
         }
@@ -40,25 +40,57 @@ struct AccountAvatarButton: View {
     }
 }
 
+/// Zero-jitter frosted glass header bar that simply fades in/out on scroll
+/// without mutating UINavigationBar layout mid-flick.
+struct FloatingGlassHeaderBar: View {
+    let title: String
+    let isVisible: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(Color.primary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+            Divider()
+                .opacity(0.35)
+        }
+        .opacity(isVisible ? 1 : 0)
+        .animation(.easeInOut(duration: 0.20), value: isVisible)
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Main Account Sheet (All Sub-Flows Use NavigationLink Push — Zero Nested-Sheet Drop Bug)
+
+private enum AccountRoute: Hashable {
+    case signIn
+    case createAccount
+    case quickPair
+    case approveDevice
+    case editProfile
+}
 
 struct AccountView: View {
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
+    @State private var navPath = NavigationPath()
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.3.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "53"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "54"
         return "v\(short) (\(build))"
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             List {
                 if let user = account.currentUser, account.isSignedIn {
                     signedInSections(user: user)
@@ -71,6 +103,20 @@ struct AccountView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: AccountRoute.self) { route in
+                switch route {
+                case .signIn:
+                    AuthFormView(initialRegisterMode: false)
+                case .createAccount:
+                    AuthFormView(initialRegisterMode: true)
+                case .quickPair:
+                    QuickPairReceiveView()
+                case .approveDevice:
+                    ApproveDevicePairingView()
+                case .editProfile:
+                    EditProfileView()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") {
@@ -155,8 +201,9 @@ struct AccountView: View {
                 }
 
                 VStack(spacing: 10) {
-                    NavigationLink {
-                        AuthFormView(initialRegisterMode: false)
+                    Button {
+                        Haptics.light()
+                        navPath.append(AccountRoute.signIn)
                     } label: {
                         Text("Sign In")
                             .font(.subheadline.weight(.semibold))
@@ -165,10 +212,11 @@ struct AccountView: View {
                             .frame(height: 46)
                             .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
 
-                    NavigationLink {
-                        AuthFormView(initialRegisterMode: true)
+                    Button {
+                        Haptics.light()
+                        navPath.append(AccountRoute.createAccount)
                     } label: {
                         Text("Create Account")
                             .font(.subheadline.weight(.semibold))
@@ -180,10 +228,11 @@ struct AccountView: View {
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
 
-                    NavigationLink {
-                        QuickPairReceiveView()
+                    Button {
+                        Haptics.light()
+                        navPath.append(AccountRoute.quickPair)
                     } label: {
                         Label("Quick Pair with QR or Code", systemImage: "qrcode")
                             .font(.subheadline.weight(.medium))
@@ -195,7 +244,7 @@ struct AccountView: View {
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
                 }
                 .padding(.top, 2)
             }
@@ -247,14 +296,15 @@ struct AccountView: View {
 
                 Spacer()
 
-                NavigationLink {
-                    EditProfileView()
+                Button {
+                    Haptics.light()
+                    navPath.append(AccountRoute.editProfile)
                 } label: {
                     Text("Edit")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Brand.accent)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
             }
             .padding(.vertical, 4)
         }

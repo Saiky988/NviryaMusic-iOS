@@ -25,16 +25,14 @@ struct DiscoverView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 6)
+                    .padding(.top, 44)
                     .background(
                         GeometryReader { geo in
                             Color.clear
                                 .onChange(of: geo.frame(in: .named("discoverScroll")).minY) { y in
-                                    let shouldShow = y < -26
+                                    let shouldShow = y < 12
                                     if shouldShow != showInlineNavTitle {
-                                        withAnimation(.easeInOut(duration: 0.16)) {
-                                            showInlineNavTitle = shouldShow
-                                        }
+                                        showInlineNavTitle = shouldShow
                                     }
                                 }
                         }
@@ -95,9 +93,11 @@ struct DiscoverView: View {
                 .padding(.bottom, player.currentTrack != nil ? 86 : 24)
             }
             .coordinateSpace(name: "discoverScroll")
+            .overlay(alignment: .top) {
+                FloatingGlassHeaderBar(title: "Discover", isVisible: showInlineNavTitle)
+            }
             .background(Color(uiColor: .systemBackground))
-            .navigationTitle(showInlineNavTitle ? "Discover" : "")
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
             }
