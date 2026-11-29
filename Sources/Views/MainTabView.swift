@@ -4,7 +4,7 @@ struct MainTabView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
-    @State private var nowPlayingDragProgress: CGFloat = 0
+    @State private var miniArtworkFrame: CGRect = .zero
 
     var body: some View {
         // TabView MUST be the direct root view so UIKit promotes UITabBarController
@@ -40,32 +40,25 @@ struct MainTabView: View {
             if player.currentTrack != nil && !keyboard.isVisible {
                 MiniPlayerBar()
                     .padding(.bottom, 56)
-                    .scaleEffect(player.isShowingNowPlaying ? 0.92 : 1.0)
                     .opacity(player.isShowingNowPlaying ? 0 : 1)
                     .allowsHitTesting(!player.isShowingNowPlaying)
             }
         }
-        .overlay {
-            if player.isShowingNowPlaying {
-                NowPlayingSheet(
-                    dragProgress: $nowPlayingDragProgress,
-                    onDismiss: {
-                        withAnimation(.spring(response: 0.40, dampingFraction: 0.88)) {
-                            player.isShowingNowPlaying = false
-                            nowPlayingDragProgress = 0
-                        }
-                    }
-                )
-                .ignoresSafeArea()
-                .transition(
-                    .asymmetric(
-                        insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.96, anchor: .bottom)),
-                        removal: .move(edge: .bottom)
-                    )
-                )
+        .onPreferenceChange(MiniArtworkFrameKey.self) { frame in
+            if frame.width > 0 && frame.height > 0 {
+                miniArtworkFrame = frame
             }
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.isShowingNowPlaying)
+        .overlay {
+            if player.currentTrack != nil {
+                NowPlayingOverlayHost(
+                    miniArtworkFrame: miniArtworkFrame,
+                    hideMiniArtwork: keyboard.isVisible && !player.isShowingNowPlaying
+                )
+                .ignoresSafeArea()
+            }
+        }
+        .animation(.spring(response: 0.44, dampingFraction: 0.86), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
         .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
     }

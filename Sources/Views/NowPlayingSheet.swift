@@ -5,15 +5,19 @@ import MediaPlayer
 import SwiftUI
 import UIKit
 
-struct NowPlayingSheet: View {
-    private enum PanelMode {
+/// Single-entity host for MiniPlayer <-> NowPlayingSheet hero artwork morphing.
+/// The artwork icon is NEVER faded in/out or duplicated: one single ArtworkImageView
+/// smoothly scales and translates directly between MiniPlayerBar, Full-Bleed / Floating Card,
+/// and Compact Header (Lyrics/Queue) slots.
+struct NowPlayingOverlayHost: View {
+    private enum PanelMode: Equatable {
         case artwork
         case lyrics
         case queue
     }
 
-    @Binding var dragProgress: CGFloat
-    let onDismiss: () -> Void
+    let miniArtworkFrame: CGRect
+    let hideMiniArtwork: Bool
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
@@ -32,6 +36,10 @@ struct NowPlayingSheet: View {
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var starPopScale: CGFloat = 1.0
     @State private var showLyricsSyncPill: Bool = false
+
+    /// Tracks active drag via @GestureState so even if iOS cancels a drag mid-gesture,
+    /// the sheet ALWAYS snaps back cleanly and can never get stuck halfway down.
+    @GestureState private var isSheetDragging: Bool = false
 
     private var artworkStyle: ArtworkDisplayStyle {
         ArtworkDisplayStyle(rawValue: artworkStyleRaw) ?? .fullBleed
@@ -54,174 +62,262 @@ struct NowPlayingSheet: View {
 
     var body: some View {
         GeometryReader { screenGeo in
-            let sheetCornerRadius: CGFloat = dismissDragOffset > 2 ? 38 : 0
+            let W = screenGeo.size.width
+            let H = screenGeo.size.height
             let safeTop = screenGeo.safeAreaInsets.top
             let safeBottom = screenGeo.safeAreaInsets.bottom
+            let isOpen = player.isShowingNowPlaying
+            let sheetCornerRadius: CGFloat = dismissDragOffset > 2 ? 38 : 0
 
-            ZStack(alignment: .top) {
-                AmbientBackdropView(
-                    ambientImage: ambientImage,
-                    beatPulse: player.beatPulse,
-                    pulseEnabled: beatPulseEnabled && !reduceMotion && player.isPlaying
-                )
+            let fallbackMini = CGRect(
+                x: 24,
+                y: max(0, H - safeBottom - 104),
+                width: 40,
+                height: 40
+            )
+            let miniRect = (miniArtworkFrame.width > 0 && miniArtworkFrame.height > 0)
+                ? miniArtworkFrame
+                : fallbackMini
 
-                if panelMode == .artwork && artworkStyle == .fullBleed {
-                    fullBleedArtworkHero(in: screenGeo)
-                        .gesture(artworkCombinedGesture(screenHeight: screenGeo.size.height))
+            let isFullBleedActive = isOpen && panelMode == .artwork && artworkStyle == .fullBleed
+            let artTarget: (rect: CGRect, corner: CGFloat) = {
+                guard isOpen else {
+                    return (miniRect, 8)
+                }
+                if panelMode == .artwork {
+                    if artworkStyle == .fullBleed {
+                        let heroH = H * 0.62
+                        let rect = CGRect(
+                            x: horizontalSwipeOffset * 0.35,
+                            y: max(0, dismissDragOffset),
+                            width: W,
+                            height: heroH
+                        )
+                        return (rect, sheetCornerRadius)
+                    } else {
+                        let side = min(W - 48, max(210, H * 0.42), 340)
+                        let scaledSide = player.isPlaying ? side : (side * 0.88)
+                        let cardTop = max(safeTop, 44) + 52 + (side - scaledSide) * 0.5
+                        let rect = CGRect(
+                            x: (W - scaledSide) * 0.5 + horizontalSwipeOffset * 0.45,
+                            y: cardTop + max(0, dismissDragOffset),
+                            width: scaledSide,
+                            height: scaledSide
+                        )
+                        return (rect, 16)
+                    }
+                } else {
+                    // Compact 50x50 header slot in Lyrics / Queue modes
+                    let headerTop = max(safeTop, 44) + 23 + max(0, dismissDragOffset)
+                    return (CGRect(x: 24, y: headerTop, width: 50, height: 50), 8)
+                }
+            }()
+
+            ZStack(alignment: .topLeading) {
+                // Layer 0: Ambient Blurred Backdrop (only while open)
+                if isOpen {
+                    AmbientBackdropView(
+                        ambientImage: ambientImage,
+                        beatPulse: player.beatPulse,
+                        pulseEnabled: beatPulseEnabled && !reduceMotion && player.isPlaying
+                    )
+                    .frame(width: W, height: H)
+                    .clipShape(RoundedRectangle(cornerRadius: sheetCornerRadius, style: .continuous))
+                    .shadow(color: Color.black.opacity(dismissDragOffset > 2 ? 0.42 : 0), radius: 22, y: -4)
+                    .offset(y: max(0, dismissDragOffset))
+                    .transition(.opacity)
                 }
 
-                VStack(spacing: 0) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.45))
-                        .frame(width: 38, height: 5)
-                        .padding(.top, max(safeTop, 44) + 6)
-                        .padding(.bottom, 6)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(dismissDragGesture(screenHeight: screenGeo.size.height))
+                // Layer 1: THE SINGLE ARTWORK ENTITY (scales & translates cleanly — zero fade, zero dupe!)
+                if !hideMiniArtwork || isOpen {
+                    SingleHeroArtworkEntity(
+                        candidates: artworkCandidates,
+                        width: max(1, artTarget.rect.width),
+                        height: max(1, artTarget.rect.height),
+                        cornerRadius: artTarget.corner,
+                        isFullBleed: isFullBleedActive,
+                        isPlaying: player.isPlaying,
+                        isOpen: isOpen
+                    )
+                    .position(x: artTarget.rect.midX, y: artTarget.rect.midY)
+                    .allowsHitTesting(false)
+                    .animation(.spring(response: 0.44, dampingFraction: 0.86), value: isOpen)
+                    .animation(.spring(response: 0.40, dampingFraction: 0.84), value: panelMode)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.84), value: artworkStyle)
+                    .animation(.spring(response: 0.46, dampingFraction: 0.82), value: player.isPlaying)
+                }
 
-                    if panelMode != .artwork {
-                        compactHeader
-                            .padding(.horizontal, 24)
-                            .padding(.top, 6)
-                            .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
+                // Layer 2: Foreground Controls (above feathered artwork hero, only while open)
+                if isOpen {
+                    VStack(spacing: 0) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.45))
+                            .frame(width: 38, height: 5)
+                            .padding(.top, max(safeTop, 44) + 6)
+                            .padding(.bottom, 6)
+                            .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
-                            .onTapGesture {
-                                if panelMode == .lyrics {
-                                    revealLyricsControls()
+                            .gesture(dismissDragGesture(screenHeight: H))
+
+                        if panelMode != .artwork {
+                            compactHeader
+                                .padding(.horizontal, 24)
+                                .padding(.top, 6)
+                                .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    if panelMode == .lyrics {
+                                        revealLyricsControls()
+                                    }
                                 }
+                                .gesture(dismissDragGesture(screenHeight: H))
+
+                            if panelMode == .lyrics && showLyricsSyncPill {
+                                LyricsSyncOffsetPill(
+                                    lyricState: player.lyricState,
+                                    onNudge: { delta in
+                                        player.nudgeLyricsOffset(by: delta)
+                                        scheduleLyricsControlsAutoHide()
+                                    },
+                                    onReset: {
+                                        player.resetLyricsOffset()
+                                        scheduleLyricsControlsAutoHide()
+                                    }
+                                )
+                                .padding(.horizontal, 24)
+                                .padding(.bottom, 8)
+                                .transition(.move(edge: .top).combined(with: .opacity))
                             }
-                            .gesture(dismissDragGesture(screenHeight: screenGeo.size.height))
-
-                        if panelMode == .lyrics && showLyricsSyncPill {
-                            LyricsSyncOffsetPill(
-                                lyricState: player.lyricState,
-                                onNudge: { delta in
-                                    player.nudgeLyricsOffset(by: delta)
-                                    scheduleLyricsControlsAutoHide()
-                                },
-                                onReset: {
-                                    player.resetLyricsOffset()
-                                    scheduleLyricsControlsAutoHide()
-                                }
-                            )
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, 8)
-                            .transition(.move(edge: .top).combined(with: .opacity))
                         }
-                    }
 
-                    Group {
-                        switch panelMode {
-                        case .artwork:
-                            if artworkStyle == .fullBleed {
-                                fullBleedMetadataSpacer
+                        Group {
+                            switch panelMode {
+                            case .artwork:
+                                artworkMetadataSpacer
                                     .contentShape(Rectangle())
-                                    .gesture(artworkCombinedGesture(screenHeight: screenGeo.size.height))
-                            } else {
-                                floatingCardArtworkPanel
-                                    .gesture(artworkCombinedGesture(screenHeight: screenGeo.size.height))
+                                    .gesture(artworkCombinedGesture(screenHeight: H))
+                            case .lyrics:
+                                SyncedLyricsPanel(
+                                    lyricState: player.lyricState,
+                                    progress: player.progress,
+                                    lyrics: player.lyrics,
+                                    isLoading: player.isLoadingLyrics,
+                                    isPlaying: player.isPlaying,
+                                    controlsVisible: lyricsControlsVisible,
+                                    highlightMode: lyricsHighlightMode,
+                                    focusScaleEnabled: lyricsFocusScaleEnabled,
+                                    availableWidth: max(220, W - 52),
+                                    onSeek: { time in
+                                        player.seek(to: max(0, time - player.lyricState.lyricsOffset))
+                                        scheduleLyricsControlsAutoHide()
+                                    },
+                                    onUserInteraction: {
+                                        revealLyricsControls()
+                                    }
+                                )
+                            case .queue:
+                                queuePanel
                             }
-                        case .lyrics:
-                            SyncedLyricsPanel(
-                                lyricState: player.lyricState,
-                                progress: player.progress,
-                                lyrics: player.lyrics,
-                                isLoading: player.isLoadingLyrics,
-                                isPlaying: player.isPlaying,
-                                controlsVisible: lyricsControlsVisible,
-                                highlightMode: lyricsHighlightMode,
-                                focusScaleEnabled: lyricsFocusScaleEnabled,
-                                availableWidth: max(220, screenGeo.size.width - 52),
-                                onSeek: { time in
-                                    player.seek(to: max(0, time - player.lyricState.lyricsOffset))
-                                    scheduleLyricsControlsAutoHide()
-                                },
-                                onUserInteraction: {
-                                    revealLyricsControls()
-                                }
-                            )
-                        case .queue:
-                            queuePanel
                         }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
 
-                    if showBottomControls {
-                        VStack(spacing: 0) {
-                            if let errorMessage = player.errorMessage {
-                                Text(errorMessage)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.white)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .background(Color.red.opacity(0.75), in: Capsule())
-                                    .padding(.horizontal, 24)
-                                    .padding(.bottom, 8)
-                            }
+                        if showBottomControls {
+                            VStack(spacing: 0) {
+                                if let errorMessage = player.errorMessage {
+                                    Text(errorMessage)
+                                        .font(.caption)
+                                        .foregroundStyle(Color.white)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 6)
+                                        .background(Color.red.opacity(0.75), in: Capsule())
+                                        .padding(.horizontal, 24)
+                                        .padding(.bottom, 8)
+                                }
 
-                            AppleMusicScrubber(
-                                progress: player.progress,
-                                onBeginScrub: {
-                                    player.beginScrubbing()
-                                    cancelLyricsAutoHide()
-                                },
-                                onEndScrub: { time in
-                                    player.endScrubbing(at: time)
+                                AppleMusicScrubber(
+                                    progress: player.progress,
+                                    onBeginScrub: {
+                                        player.beginScrubbing()
+                                        cancelLyricsAutoHide()
+                                    },
+                                    onEndScrub: { time in
+                                        player.endScrubbing(at: time)
+                                        if panelMode == .lyrics {
+                                            scheduleLyricsControlsAutoHide()
+                                        }
+                                    }
+                                )
+                                .padding(.horizontal, 26)
+                                .padding(.top, 6)
+
+                                transportControls
+                                    .padding(.horizontal, 26)
+                                    .padding(.top, 18)
+
+                                AppleMusicVolumeBar(onInteract: {
                                     if panelMode == .lyrics {
                                         scheduleLyricsControlsAutoHide()
                                     }
-                                }
-                            )
-                            .padding(.horizontal, 26)
-                            .padding(.top, 6)
-
-                            transportControls
+                                })
                                 .padding(.horizontal, 26)
-                                .padding(.top, 18)
+                                .padding(.top, 20)
 
-                            AppleMusicVolumeBar(onInteract: {
-                                if panelMode == .lyrics {
-                                    scheduleLyricsControlsAutoHide()
-                                }
-                            })
-                            .padding(.horizontal, 26)
-                            .padding(.top, 20)
-
-                            bottomBar
-                                .padding(.horizontal, 36)
-                                .padding(.top, 14)
-                                .padding(.bottom, max(safeBottom, 24) + 6)
+                                bottomBar
+                                    .padding(.horizontal, 36)
+                                    .padding(.top, 14)
+                                    .padding(.bottom, max(safeBottom, 24) + 6)
+                            }
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        } else if panelMode == .lyrics {
+                            VStack(spacing: 6) {
+                                Image(systemName: "chevron.compact.up")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(Color.white.opacity(0.42))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: max(safeBottom + 36, 58))
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                Haptics.light()
+                                revealLyricsControls()
+                            }
+                            .transition(.opacity)
                         }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    } else if panelMode == .lyrics {
-                        // Effortless tap zone at bottom edge to restore hidden playback controls immediately
-                        VStack(spacing: 6) {
-                            Image(systemName: "chevron.compact.up")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(Color.white.opacity(0.42))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: max(safeBottom + 36, 58))
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            Haptics.light()
-                            revealLyricsControls()
-                        }
-                        .transition(.opacity)
+                    }
+                    .frame(width: W, height: H)
+                    .clipShape(RoundedRectangle(cornerRadius: sheetCornerRadius, style: .continuous))
+                    .offset(y: max(0, dismissDragOffset))
+                    .environment(\.colorScheme, .dark)
+                    .transition(.opacity)
+                }
+            }
+            .frame(width: W, height: H)
+        }
+        .onChange(of: isSheetDragging) { dragging in
+            // Guaranteed safety net: if iOS cancels a drag mid-gesture, never leave the sheet stuck halfway!
+            if !dragging && dismissDragOffset > 0 && player.isShowingNowPlaying {
+                if dismissDragOffset > 85 {
+                    closeSheet()
+                } else {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        dismissDragOffset = 0
+                        horizontalSwipeOffset = 0
                     }
                 }
             }
-            .frame(width: screenGeo.size.width, height: screenGeo.size.height)
-            .clipShape(RoundedRectangle(cornerRadius: sheetCornerRadius, style: .continuous))
-            .shadow(color: Color.black.opacity(dismissDragOffset > 2 ? 0.42 : 0), radius: 22, y: -4)
-            .offset(y: max(0, dismissDragOffset))
         }
-        .ignoresSafeArea()
-        // Scoped downward only — NEVER mutates the underlying TabView's Light/Dark system theme
-        .environment(\.colorScheme, .dark)
+        .onChange(of: player.isShowingNowPlaying) { showing in
+            if showing {
+                dismissDragOffset = 0
+                horizontalSwipeOffset = 0
+            } else {
+                cancelLyricsAutoHide()
+                dismissDragOffset = 0
+                horizontalSwipeOffset = 0
+            }
+        }
         .onChange(of: panelMode) { newMode in
             if newMode == .lyrics {
                 revealLyricsControls()
@@ -233,7 +329,7 @@ struct NowPlayingSheet: View {
             }
         }
         .onChange(of: player.isPlaying) { playing in
-            if panelMode == .lyrics {
+            if panelMode == .lyrics && player.isShowingNowPlaying {
                 if playing {
                     scheduleLyricsControlsAutoHide()
                 } else {
@@ -263,76 +359,17 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Full-Bleed Edge-to-Edge Artwork Hero
-
-    private func fullBleedArtworkHero(in screenGeo: GeometryProxy) -> some View {
-        let heroHeight = screenGeo.size.height * 0.62
-        let heroWidth = screenGeo.size.width
-        let artScale: CGFloat = player.isPlaying ? 1.03 : 1.0
-
-        return ZStack(alignment: .top) {
-            // Layer 1: Progressive blur bridge melting the lower photo into the ambient backdrop
-            ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
-                .frame(width: heroWidth, height: heroHeight)
-                .scaleEffect(artScale * 1.06)
-                .blur(radius: 22)
-                .frame(width: heroWidth, height: heroHeight)
-                .clipped()
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.0),
-                            .init(color: .clear, location: 0.36),
-                            .init(color: .black.opacity(0.85), location: 0.64),
-                            .init(color: .black.opacity(0.42), location: 0.84),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-            // Layer 2: Crisp edge-to-edge hero artwork with smooth S-curve feather mask
-            ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
-                .frame(width: heroWidth, height: heroHeight)
-                .scaleEffect(artScale)
-                .frame(width: heroWidth, height: heroHeight)
-                .clipped()
-                .mask(
-                    LinearGradient(
-                        stops: [
-                            .init(color: .black, location: 0.0),
-                            .init(color: .black, location: 0.44),
-                            .init(color: .black.opacity(0.84), location: 0.56),
-                            .init(color: .black.opacity(0.50), location: 0.68),
-                            .init(color: .black.opacity(0.18), location: 0.80),
-                            .init(color: .black.opacity(0.04), location: 0.91),
-                            .init(color: .clear, location: 1.0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-
-            // Layer 3: Subtle top scrim for status bar legibility on bright covers
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.20), location: 0.0),
-                    .init(color: Color.clear, location: 0.16)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(width: heroWidth, height: heroHeight)
-            .allowsHitTesting(false)
+    private func closeSheet() {
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+            dismissDragOffset = 0
+            horizontalSwipeOffset = 0
+            player.isShowingNowPlaying = false
         }
-        .frame(width: heroWidth, height: heroHeight)
-        .clipped()
-        .offset(x: horizontalSwipeOffset * 0.35)
-        .animation(.spring(response: 0.56, dampingFraction: 0.84), value: player.isPlaying)
     }
 
-    private var fullBleedMetadataSpacer: some View {
+    // MARK: - Artwork Area Metadata Spacer
+
+    private var artworkMetadataSpacer: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 20)
             trackTitleRow
@@ -340,34 +377,6 @@ struct NowPlayingSheet: View {
                 .padding(.bottom, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Floating Card Artwork Panel
-
-    private var floatingCardArtworkPanel: some View {
-        GeometryReader { geo in
-            let maxSide = min(geo.size.width - 48, max(210, geo.size.height - 96), 346)
-            VStack(spacing: 0) {
-                Spacer(minLength: 8)
-
-                ArtworkImageView(candidates: artworkCandidates, size: maxSide, cornerRadius: 16)
-                    .scaleEffect(player.isPlaying ? 1.0 : 0.86)
-                    .offset(x: horizontalSwipeOffset * 0.45)
-                    .shadow(
-                        color: Color.black.opacity(player.isPlaying ? 0.38 : 0.22),
-                        radius: player.isPlaying ? 26 : 12,
-                        y: player.isPlaying ? 14 : 6
-                    )
-                    .animation(.spring(response: 0.48, dampingFraction: 0.78), value: player.isPlaying)
-
-                Spacer(minLength: 14)
-
-                trackTitleRow
-                    .padding(.horizontal, 26)
-                    .padding(.bottom, 10)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
     }
 
     @ViewBuilder
@@ -392,10 +401,13 @@ struct NowPlayingSheet: View {
         }
     }
 
-    // MARK: - Smooth Global-Space Drag Gestures (Zero Stutter)
+    // MARK: - Unstuck-Proof Global-Space Drag Gestures
 
     private func dismissDragGesture(screenHeight: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
+            .updating($isSheetDragging) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 guard value.translation.height > 0,
                       abs(value.translation.height) > abs(value.translation.width) else { return }
@@ -403,17 +415,15 @@ struct NowPlayingSheet: View {
                 t.disablesAnimations = true
                 withTransaction(t) {
                     dismissDragOffset = value.translation.height
-                    dragProgress = min(max(value.translation.height / max(screenHeight * 0.55, 1), 0), 1)
                 }
             }
             .onEnded { value in
-                if value.translation.height > 110 || value.predictedEndTranslation.height > 260 {
+                if value.translation.height > 85 || value.predictedEndTranslation.height > 180 {
                     Haptics.light()
-                    onDismiss()
+                    closeSheet()
                 } else {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
                         dismissDragOffset = 0
-                        dragProgress = 0
                     }
                 }
             }
@@ -421,6 +431,9 @@ struct NowPlayingSheet: View {
 
     private func artworkCombinedGesture(screenHeight: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($isSheetDragging) { _, state, _ in
+                state = true
+            }
             .onChanged { value in
                 var t = Transaction()
                 t.disablesAnimations = true
@@ -428,7 +441,6 @@ struct NowPlayingSheet: View {
                     if abs(value.translation.height) >= abs(value.translation.width) {
                         if value.translation.height > 0 {
                             dismissDragOffset = value.translation.height
-                            dragProgress = min(max(value.translation.height / max(screenHeight * 0.55, 1), 0), 1)
                         }
                     } else if dismissDragOffset == 0 {
                         horizontalSwipeOffset = value.translation.width
@@ -437,22 +449,21 @@ struct NowPlayingSheet: View {
             }
             .onEnded { value in
                 if dismissDragOffset > 0 {
-                    if value.translation.height > 110 || value.predictedEndTranslation.height > 260 {
+                    if value.translation.height > 85 || value.predictedEndTranslation.height > 180 {
                         Haptics.light()
-                        onDismiss()
+                        closeSheet()
                     } else {
-                        withAnimation(.spring(response: 0.36, dampingFraction: 0.84)) {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
                             dismissDragOffset = 0
-                            dragProgress = 0
                         }
                     }
-                } else {
-                    if value.translation.width < -70 {
+                } else if horizontalSwipeOffset != 0 {
+                    if value.translation.width < -65 || value.predictedEndTranslation.width < -140 {
                         player.nextTrack()
-                    } else if value.translation.width > 70 {
+                    } else if value.translation.width > 65 || value.predictedEndTranslation.width > 140 {
                         player.previousTrack()
                     }
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
                         horizontalSwipeOffset = 0
                     }
                 }
@@ -470,12 +481,12 @@ struct NowPlayingSheet: View {
 
     private func scheduleLyricsControlsAutoHide() {
         hideControlsTask?.cancel()
-        guard panelMode == .lyrics && player.isPlaying else { return }
+        guard panelMode == .lyrics && player.isPlaying && player.isShowingNowPlaying else { return }
         hideControlsTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled else { return }
             await MainActor.run {
-                guard panelMode == .lyrics && player.isPlaying else { return }
+                guard panelMode == .lyrics && player.isPlaying && player.isShowingNowPlaying else { return }
                 withAnimation(.easeInOut(duration: 0.45)) {
                     lyricsControlsVisible = false
                 }
@@ -488,12 +499,12 @@ struct NowPlayingSheet: View {
         hideControlsTask = nil
     }
 
-    // MARK: - Compact Header (Lyrics & Queue Modes)
+    // MARK: - Compact Header (Lyrics & Queue Modes — artwork slot is filled by SingleHeroArtworkEntity)
 
     private var compactHeader: some View {
         HStack(spacing: 12) {
-            ArtworkImageView(candidates: artworkCandidates, size: 50, cornerRadius: 8)
-                .shadow(color: Color.black.opacity(0.28), radius: 8, y: 3)
+            Color.clear
+                .frame(width: 50, height: 50)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.currentTrack?.title ?? "")
@@ -703,7 +714,7 @@ struct NowPlayingSheet: View {
                     Button("Clear") {
                         Haptics.medium()
                         player.clearQueue()
-                        onDismiss()
+                        closeSheet()
                     }
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.white.opacity(0.72))
@@ -877,6 +888,53 @@ struct NowPlayingSheet: View {
             }
             .buttonStyle(PressScaleButtonStyle())
         }
+    }
+}
+
+// MARK: - Single-Entity Morphing Artwork View
+
+private struct SingleHeroArtworkEntity: View {
+    let candidates: [URL]
+    let width: CGFloat
+    let height: CGFloat
+    let cornerRadius: CGFloat
+    let isFullBleed: Bool
+    let isPlaying: Bool
+    let isOpen: Bool
+
+    var body: some View {
+        ZStack {
+            ArtworkImageView(candidates: candidates, size: nil, cornerRadius: 0)
+                .frame(width: width, height: height)
+                .scaleEffect(isFullBleed && isPlaying ? 1.03 : 1.0)
+                .frame(width: width, height: height)
+                .clipped()
+                .mask {
+                    if isFullBleed {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0.0),
+                                .init(color: .black, location: 0.50),
+                                .init(color: .black.opacity(0.84), location: 0.62),
+                                .init(color: .black.opacity(0.46), location: 0.74),
+                                .init(color: .black.opacity(0.14), location: 0.86),
+                                .init(color: .clear, location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    } else {
+                        Rectangle()
+                    }
+                }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(
+            color: Color.black.opacity(isFullBleed ? 0 : (isOpen ? 0.34 : 0.16)),
+            radius: isFullBleed ? 0 : (isOpen ? 22 : 4),
+            y: isFullBleed ? 0 : (isOpen ? 10 : 2)
+        )
     }
 }
 
