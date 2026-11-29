@@ -12,6 +12,7 @@ struct NowPlayingSheet: View {
         case queue
     }
 
+    let artworkNamespace: Namespace.ID
     @Binding var dragProgress: CGFloat
     let onDismiss: () -> Void
 
@@ -85,6 +86,12 @@ struct NowPlayingSheet: View {
                             .padding(.horizontal, 24)
                             .padding(.top, 6)
                             .padding(.bottom, showLyricsSyncPill && panelMode == .lyrics ? 6 : 8)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if panelMode == .lyrics {
+                                    revealLyricsControls()
+                                }
+                            }
                             .gesture(dismissDragGesture(screenHeight: screenGeo.size.height))
 
                         if panelMode == .lyrics && showLyricsSyncPill {
@@ -190,6 +197,21 @@ struct NowPlayingSheet: View {
                                 .padding(.bottom, max(safeBottom, 24) + 6)
                         }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else if panelMode == .lyrics {
+                        // Effortless tap zone at bottom edge to restore hidden playback controls immediately
+                        VStack(spacing: 6) {
+                            Image(systemName: "chevron.compact.up")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Color.white.opacity(0.42))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: max(safeBottom + 36, 58))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            Haptics.light()
+                            revealLyricsControls()
+                        }
+                        .transition(.opacity)
                     }
                 }
             }
@@ -307,6 +329,11 @@ struct NowPlayingSheet: View {
         }
         .frame(width: heroWidth, height: heroHeight)
         .clipped()
+        .matchedGeometryEffect(
+            id: "nowPlayingArtwork",
+            in: artworkNamespace,
+            isSource: player.isShowingNowPlaying
+        )
         .offset(x: horizontalSwipeOffset * 0.35)
         .animation(.spring(response: 0.56, dampingFraction: 0.84), value: player.isPlaying)
     }
@@ -330,6 +357,11 @@ struct NowPlayingSheet: View {
                 Spacer(minLength: 8)
 
                 ArtworkImageView(candidates: artworkCandidates, size: maxSide, cornerRadius: 16)
+                    .matchedGeometryEffect(
+                        id: "nowPlayingArtwork",
+                        in: artworkNamespace,
+                        isSource: player.isShowingNowPlaying
+                    )
                     .scaleEffect(player.isPlaying ? 1.0 : 0.86)
                     .offset(x: horizontalSwipeOffset * 0.45)
                     .shadow(
@@ -472,6 +504,11 @@ struct NowPlayingSheet: View {
     private var compactHeader: some View {
         HStack(spacing: 12) {
             ArtworkImageView(candidates: artworkCandidates, size: 50, cornerRadius: 8)
+                .matchedGeometryEffect(
+                    id: "nowPlayingArtwork",
+                    in: artworkNamespace,
+                    isSource: player.isShowingNowPlaying
+                )
                 .shadow(color: Color.black.opacity(0.28), radius: 8, y: 3)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -1202,36 +1239,47 @@ private struct SyncedLyricsPanel: View {
                                let firstTime = lyrics.lines.first?.time,
                                firstTime > 2.0,
                                activeIdx == nil {
-                                IntroPulseDots(isPlaying: isPlaying)
-                                    .padding(.top, 12)
-                                    .id(-1)
+                                IntroProgressDots(
+                                    progress: progress,
+                                    lyricsOffset: lyricState.lyricsOffset,
+                                    firstLineTime: firstTime,
+                                    isPlaying: isPlaying
+                                )
+                                .padding(.top, 14)
+                                .id(-1)
                             }
 
                             ForEach(Array(preparedLines.enumerated()), id: \.element.id) { index, prepared in
                                 let isActive = lyrics.isSynced && activeIdx == index
                                 let isJustFinished = lyrics.isSynced && activeIdx == index + 1
-                                let distance = activeIdx.map { abs($0 - index) } ?? (index + 1)
+                                let rawDistance = activeIdx.map { abs($0 - index) } ?? (index + 1)
+                                let distanceTier = min(rawDistance, 4)
 
                                 Button {
-                                    if lyrics.isSynced {
+                                    if !controlsVisible {
                                         Haptics.light()
-                                        onSeek(prepared.line.time)
+                                        onUserInteraction()
+                                    } else {
+                                        if lyrics.isSynced {
+                                            Haptics.light()
+                                            onSeek(prepared.line.time)
+                                        }
+                                        onUserInteraction()
                                     }
-                                    onUserInteraction()
                                 } label: {
                                     CascadingLyricBlock(
                                         prepared: prepared,
                                         progress: progress,
                                         lyricsOffset: lyricState.lyricsOffset,
-                                        activeIndex: activeIdx,
                                         isSynced: lyrics.isSynced,
                                         isActive: isActive,
                                         isJustFinished: isJustFinished,
-                                        distance: distance,
+                                        distanceTier: distanceTier,
                                         useWordSweep: useWordSweep,
                                         focusScaleEnabled: focusScaleEnabled,
                                         reduceMotion: reduceMotion
                                     )
+                                    .equatable()
                                 }
                                 .buttonStyle(.plain)
                                 .id(index)
@@ -1250,6 +1298,13 @@ private struct SyncedLyricsPanel: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 6).onChanged { _ in
                             onUserInteraction()
+                        }
+                    )
+                    .simultaneousGesture(
+                        TapGesture().onEnded {
+                            if !controlsVisible {
+                                onUserInteraction()
+                            }
                         }
                     )
                     .mask(
@@ -1322,45 +1377,50 @@ private struct SyncedLyricsPanel: View {
 
 /// Renders each pre-measured visual row of a lyric stanza independently.
 /// Only the single active line observes 20fps playback progress; all inactive rows stay static and GPU-cached.
-private struct CascadingLyricBlock: View {
+private struct CascadingLyricBlock: View, Equatable {
     let prepared: PreparedLyricLine
     let progress: PlaybackProgressStore
     let lyricsOffset: TimeInterval
-    let activeIndex: Int?
     let isSynced: Bool
     let isActive: Bool
     let isJustFinished: Bool
-    let distance: Int
+    let distanceTier: Int
     let useWordSweep: Bool
     let focusScaleEnabled: Bool
     let reduceMotion: Bool
+
+    static func == (lhs: CascadingLyricBlock, rhs: CascadingLyricBlock) -> Bool {
+        lhs.prepared.id == rhs.prepared.id
+            && lhs.isSynced == rhs.isSynced
+            && lhs.isActive == rhs.isActive
+            && lhs.isJustFinished == rhs.isJustFinished
+            && lhs.distanceTier == rhs.distanceTier
+            && lhs.useWordSweep == rhs.useWordSweep
+            && lhs.focusScaleEnabled == rhs.focusScaleEnabled
+            && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.lyricsOffset == rhs.lyricsOffset
+    }
 
     var body: some View {
         let baseOpacity: Double = {
             if !isSynced { return 0.88 }
             if isActive { return 1.0 }
-            switch distance {
+            switch distanceTier {
             case 1: return 0.42
             case 2: return 0.28
             case 3: return 0.20
             default: return 0.14
             }
         }()
-        // Keep blur light and static per distance tier so GPU doesn't re-rasterize 30+ Gaussian layers on scroll
         let targetBlur: CGFloat = {
-            if !isSynced || isActive || distance <= 1 { return 0 }
-            switch distance {
-            case 2: return 1.0
-            default: return 1.7
-            }
+            if !isSynced || isActive || distanceTier <= 1 { return 0 }
+            return distanceTier == 2 ? 0.9 : 1.5
         }()
         let targetScale: CGFloat = {
             if !isSynced { return 1.0 }
-            if !focusScaleEnabled {
-                return isActive ? 1.01 : 0.99
-            }
+            if !focusScaleEnabled { return 1.0 }
             if isActive { return 1.02 }
-            switch distance {
+            switch distanceTier {
             case 1: return 0.92
             case 2: return 0.86
             case 3: return 0.81
@@ -1373,6 +1433,8 @@ private struct CascadingLyricBlock: View {
                 let priorWords = prepared.rows.prefix(rowIdx).reduce(0) { $0 + $1.count }
                 let rowText = rowWords.joined(separator: " ")
 
+                // `.transition(.identity)` prevents SwiftUI from crossfading two overlapping text
+                // layers during active-line swaps (completely eliminates double-vision ghosting).
                 if isActive && isSynced && useWordSweep {
                     ActiveLiquidWordRow(
                         progress: progress,
@@ -1381,37 +1443,34 @@ private struct CascadingLyricBlock: View {
                         priorWordIndex: priorWords,
                         wordRanges: prepared.wordRanges
                     )
+                    .transition(.identity)
                 } else if isJustFinished && isSynced && useWordSweep {
-                    // Mounts at 100% solid white on Frame 0 (zero gray flash!) and glides smoothly to resting opacity
                     FadingOutLyricRow(
                         text: rowText,
                         targetOpacity: baseOpacity
                     )
+                    .transition(.identity)
                 } else {
                     Text(rowText)
                         .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
                         .foregroundStyle(Color.white.opacity(baseOpacity))
                         .shadow(
-                            color: isActive ? Color.white.opacity(0.26) : Color.clear,
+                            color: isActive ? Color.white.opacity(0.24) : Color.clear,
                             radius: isActive ? 8 : 0
                         )
-                        .animation(.easeOut(duration: 0.45), value: isActive)
+                        .transition(.identity)
                 }
             }
         }
-        .blur(radius: targetBlur)
         .scaleEffect(targetScale, anchor: .leading)
-        .offset(y: isActive ? -1.0 : 0.0)
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: 0.42),
-            value: activeIndex
-        )
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.36), value: targetScale)
+        .blur(radius: targetBlur)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 /// Mounts at 1.0 (full bright white + glow) on Frame 0 when a Word-by-Word line finishes,
-/// then glides smoothly to resting opacity over 0.55s with zero 1-frame snap and zero 20fps ticks.
+/// then glides smoothly to resting opacity over 0.52s with zero 1-frame snap and zero 20fps ticks.
 private struct FadingOutLyricRow: View {
     let text: String
     let targetOpacity: Double
@@ -1422,12 +1481,8 @@ private struct FadingOutLyricRow: View {
         Text(text)
             .font(.system(size: LyricRowLayout.fontSize, weight: .bold))
             .foregroundStyle(Color.white.opacity(opacity))
-            .shadow(
-                color: Color.white.opacity(0.24 * highlight),
-                radius: CGFloat(7.0 * highlight)
-            )
             .onAppear {
-                withAnimation(.easeOut(duration: 0.55)) {
+                withAnimation(.easeOut(duration: 0.52)) {
                     highlight = 0.0
                 }
             }
@@ -1499,36 +1554,47 @@ private struct LiquidWordToken: View {
                     )
             )
             .shadow(
-                color: Color.white.opacity(0.24 * p),
-                radius: 7 * p
+                color: Color.white.opacity(0.22 * p),
+                radius: 6 * p
             )
             .animation(.linear(duration: 0.05), value: p)
     }
 }
 
-private struct IntroPulseDots: View {
+/// Apple Music-style sequential 3-dot vocal countdown progress indicator:
+/// each dot smoothly fades in and illuminates one-by-one (0-33%, 33-66%, 66-100%)
+/// as the intro approaches the first lyric line.
+private struct IntroProgressDots: View {
+    @ObservedObject var progress: PlaybackProgressStore
+    let lyricsOffset: TimeInterval
+    let firstLineTime: TimeInterval
     let isPlaying: Bool
-    @State private var pulse: Bool = false
 
     var body: some View {
-        HStack(spacing: 9) {
+        let total = max(firstLineTime, 0.5)
+        let elapsed = max(0, progress.currentTime + lyricsOffset)
+        let overall = min(max(elapsed / total, 0), 1)
+
+        HStack(spacing: 10) {
             ForEach(0..<3, id: \.self) { i in
+                let segStart = Double(i) / 3.0
+                let segEnd = Double(i + 1) / 3.0
+                let fill = min(max((overall - segStart) / (segEnd - segStart), 0), 1)
+                let dotOpacity = 0.22 + 0.78 * fill
+                let dotScale = 0.86 + 0.22 * fill
+
                 Circle()
-                    .fill(Color.white)
+                    .fill(Color.white.opacity(dotOpacity))
                     .frame(width: 12, height: 12)
-                    .scaleEffect(pulse ? 1.08 : 0.85)
-                    .opacity(pulse ? 1.0 : 0.35)
-                    .animation(
-                        isPlaying
-                            ? .easeInOut(duration: 0.75).repeatForever(autoreverses: true).delay(Double(i) * 0.18)
-                            : .default,
-                        value: pulse
+                    .scaleEffect(dotScale)
+                    .shadow(
+                        color: Color.white.opacity(0.35 * fill),
+                        radius: 6 * fill
                     )
+                    .animation(.linear(duration: 0.08), value: fill)
             }
         }
-        .onAppear {
-            if isPlaying { pulse = true }
-        }
+        .opacity(isPlaying ? 1.0 : 0.6)
     }
 }
 

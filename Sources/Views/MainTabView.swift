@@ -5,6 +5,7 @@ struct MainTabView: View {
     @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
     @State private var nowPlayingDragProgress: CGFloat = 0
+    @Namespace private var artworkMorphNS
 
     var body: some View {
         // TabView MUST be the direct root view (never wrapped inside a safe-area-bounded ZStack)
@@ -38,27 +39,30 @@ struct MainTabView: View {
         }
         .tint(Brand.accent)
         .overlay(alignment: .bottom) {
-            if player.currentTrack != nil && !keyboard.isVisible && !player.isShowingNowPlaying {
-                MiniPlayerBar()
+            if player.currentTrack != nil && !keyboard.isVisible {
+                MiniPlayerBar(artworkNamespace: artworkMorphNS)
                     .padding(.bottom, 56)
+                    .opacity(player.isShowingNowPlaying ? 0 : 1)
+                    .allowsHitTesting(!player.isShowingNowPlaying)
             }
         }
         .overlay {
             if player.isShowingNowPlaying {
                 NowPlayingSheet(
+                    artworkNamespace: artworkMorphNS,
                     dragProgress: $nowPlayingDragProgress,
                     onDismiss: {
-                        withAnimation(.spring(response: 0.36, dampingFraction: 0.88)) {
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
                             player.isShowingNowPlaying = false
                             nowPlayingDragProgress = 0
                         }
                     }
                 )
                 .ignoresSafeArea()
-                .transition(.move(edge: .bottom))
+                .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: player.isShowingNowPlaying)
+        .animation(.spring(response: 0.44, dampingFraction: 0.86), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
         .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
     }
