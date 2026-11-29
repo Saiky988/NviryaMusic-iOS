@@ -46,7 +46,7 @@ struct LibraryView: View {
                         GeometryReader { geo in
                             Color.clear
                                 .onChange(of: geo.frame(in: .named("libraryScroll")).minY) { y in
-                                    let shouldShow = y < 12
+                                    let shouldShow = y < -34
                                     if shouldShow != showInlineNavTitle {
                                         showInlineNavTitle = shouldShow
                                     }

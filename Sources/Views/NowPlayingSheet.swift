@@ -16,10 +16,13 @@ struct NowPlayingOverlayHost: View {
         case queue
     }
 
-    let hideWhenCollapsed: Bool
-
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var keyboard: KeyboardObserver
+
+    private var hideWhenCollapsed: Bool {
+        keyboard.isVisible && !player.isShowingNowPlaying
+    }
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

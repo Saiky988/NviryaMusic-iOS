@@ -2,13 +2,14 @@ import SwiftUI
 
 struct MainTabView: View {
     @EnvironmentObject private var player: AudioPlayerManager
-    @EnvironmentObject private var keyboard: KeyboardObserver
     @State private var selectedTab: Int = 0
 
     var body: some View {
         // TabView MUST be the direct root view so UIKit promotes UITabBarController
         // to span the full physical screen and native frosted glass headers & tab bars
         // bleed edge-to-edge behind the status bar and home indicator.
+        // NOTE: Do NOT observe KeyboardObserver here — observing keyboard at the TabView root
+        // forces SwiftUI to re-evaluate presented sheets & reset their NavigationStack on keyboard show!
         TabView(selection: $selectedTab) {
             HomeView()
                 .tabItem {
@@ -37,14 +38,11 @@ struct MainTabView: View {
         .tint(Brand.accent)
         .overlay {
             if player.currentTrack != nil {
-                NowPlayingOverlayHost(
-                    hideWhenCollapsed: keyboard.isVisible && !player.isShowingNowPlaying
-                )
-                .ignoresSafeArea()
+                NowPlayingOverlayHost()
+                    .ignoresSafeArea()
             }
         }
         .animation(.spring(response: 0.44, dampingFraction: 0.86), value: player.isShowingNowPlaying)
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: player.currentTrack?.id)
-        .animation(.easeOut(duration: 0.2), value: keyboard.isVisible)
     }
 }

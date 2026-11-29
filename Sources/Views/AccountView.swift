@@ -49,7 +49,7 @@ struct FloatingGlassHeaderBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.headline.weight(.semibold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Color.primary)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
@@ -73,24 +73,29 @@ private enum AccountRoute: Hashable {
     case editProfile
 }
 
+@MainActor
+private final class AccountRouter: ObservableObject {
+    @Published var path = NavigationPath()
+}
+
 struct AccountView: View {
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
 
-    @State private var navPath = NavigationPath()
+    @StateObject private var router = AccountRouter()
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "54"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.1"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "55"
         return "v\(short) (\(build))"
     }
 
     var body: some View {
-        NavigationStack(path: $navPath) {
+        NavigationStack(path: $router.path) {
             List {
                 if let user = account.currentUser, account.isSignedIn {
                     signedInSections(user: user)
@@ -203,7 +208,7 @@ struct AccountView: View {
                 VStack(spacing: 10) {
                     Button {
                         Haptics.light()
-                        navPath.append(AccountRoute.signIn)
+                        router.path.append(AccountRoute.signIn)
                     } label: {
                         Text("Sign In")
                             .font(.subheadline.weight(.semibold))
@@ -216,7 +221,7 @@ struct AccountView: View {
 
                     Button {
                         Haptics.light()
-                        navPath.append(AccountRoute.createAccount)
+                        router.path.append(AccountRoute.createAccount)
                     } label: {
                         Text("Create Account")
                             .font(.subheadline.weight(.semibold))
@@ -232,7 +237,7 @@ struct AccountView: View {
 
                     Button {
                         Haptics.light()
-                        navPath.append(AccountRoute.quickPair)
+                        router.path.append(AccountRoute.quickPair)
                     } label: {
                         Label("Quick Pair with QR or Code", systemImage: "qrcode")
                             .font(.subheadline.weight(.medium))
@@ -298,7 +303,7 @@ struct AccountView: View {
 
                 Button {
                     Haptics.light()
-                    navPath.append(AccountRoute.editProfile)
+                    router.path.append(AccountRoute.editProfile)
                 } label: {
                     Text("Edit")
                         .font(.subheadline.weight(.semibold))
