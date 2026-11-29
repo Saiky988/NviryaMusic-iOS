@@ -1,8 +1,18 @@
 import SwiftUI
 import UIKit
 
+final class NviryaAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        .portrait
+    }
+}
+
 @main
 struct NviryaMusicApp: App {
+    @UIApplicationDelegateAdaptor(NviryaAppDelegate.self) private var appDelegate
     @StateObject private var library: LibraryStore
     @StateObject private var player: AudioPlayerManager
     @StateObject private var account: AccountManager

@@ -89,8 +89,8 @@ struct AccountView: View {
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.1"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "55"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.3"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "57"
         return "v\(short) (\(build))"
     }
 
@@ -447,13 +447,55 @@ struct AccountView: View {
     // MARK: - About Section
 
     private var aboutSection: some View {
-        Section {
+        Section("About") {
             HStack {
-                Text("App Version")
+                Text("Version")
                     .foregroundStyle(Color.primary)
                 Spacer()
                 Text(appVersionText)
                     .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            if let websiteURL = URL(string: "https://nvirya.com") {
+                Link(destination: websiteURL) {
+                    HStack(spacing: 6) {
+                        Text("Website")
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        Text("nvirya.com")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            if let repoURL = URL(string: "https://github.com/Saiky988/NviryaMusic-iOS") {
+                Link(destination: repoURL) {
+                    HStack(spacing: 6) {
+                        Text("Source Code")
+                            .foregroundStyle(Color.primary)
+                        Spacer()
+                        Text("Saiky988/NviryaMusic-iOS")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+            }
+
+            HStack {
+                Text("Developer")
+                    .foregroundStyle(Color.primary)
+                Spacer()
+                Text("Tuấn Khang (@Saiky988)")
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
         }
