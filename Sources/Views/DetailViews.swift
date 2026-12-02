@@ -168,84 +168,87 @@ struct BrowseSectionView: View {
 
     private var fourRowSongColumns: some View {
         let tracks = section.tracks
-        let columns = stride(from: 0, to: section.items.count, by: 4).map { start in
+        let columns: [[BrowseItem]] = stride(from: 0, to: section.items.count, by: 4).map { start in
             Array(section.items[start..<min(start + 4, section.items.count)])
         }
 
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 16) {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, colItems in
-                    VStack(spacing: 0) {
-                        ForEach(Array(colItems.enumerated()), id: \.element.id) { rowIdx, item in
-                            if let track = item.track {
-                                TrackRowView(
-                                    track: track,
-                                    rank: item.rank ?? track.rank,
-                                    onTap: {
-                                        player.play(track: track, inQueue: tracks)
-                                    },
-                                    onGoToAlbum: { bid, title, thumb in
-                                        onNavigate(.album(browseId: bid, title: title, thumbnailURL: thumb))
-                                    },
-                                    onGoToArtist: { bid, name, thumb in
-                                        onNavigate(.artist(browseId: bid, name: name, thumbnailURL: thumb))
-                                    }
-                                )
-                                .padding(.vertical, 6)
-
-                                if rowIdx < colItems.count - 1 {
-                                    Divider()
-                                        .padding(.leading, (item.rank != nil ? 86 : 60))
-                                }
-                            } else {
-                                Button {
-                                    handleItemTap(item, allTracks: tracks)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        if let rank = item.rank {
-                                            Text("\(rank)")
-                                                .font(.subheadline.weight(.bold).monospacedDigit())
-                                                .foregroundStyle(Brand.accent)
-                                                .frame(width: 24, alignment: .center)
-                                        }
-                                        ArtworkImageView(
-                                            candidates: item.artworkCandidates,
-                                            size: 48,
-                                            cornerRadius: item.kind == .artist ? 24 : 8
-                                        )
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.title)
-                                                .font(.subheadline.weight(.semibold))
-                                                .foregroundStyle(Color.primary)
-                                                .lineLimit(1)
-                                            if !item.subtitle.isEmpty {
-                                                Text(item.subtitle)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 6)
-
-                                if rowIdx < colItems.count - 1 {
-                                    Divider()
-                                        .padding(.leading, (item.rank != nil ? 86 : 60))
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: 312)
+                    fourRowColumnView(colItems: colItems, tracks: tracks)
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    private func fourRowColumnView(colItems: [BrowseItem], tracks: [Track]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(colItems.enumerated()), id: \.element.id) { rowIdx, item in
+                fourRowItemView(item: item, tracks: tracks)
+                if rowIdx < colItems.count - 1 {
+                    Divider()
+                        .padding(.leading, item.rank != nil ? 86 : 60)
+                }
+            }
+        }
+        .frame(width: 312)
+    }
+
+    @ViewBuilder
+    private func fourRowItemView(item: BrowseItem, tracks: [Track]) -> some View {
+        if let track = item.track {
+            TrackRowView(
+                track: track,
+                rank: item.rank ?? track.rank,
+                onTap: {
+                    player.play(track: track, inQueue: tracks)
+                },
+                onGoToAlbum: { bid, title, thumb in
+                    onNavigate(.album(browseId: bid, title: title, thumbnailURL: thumb))
+                },
+                onGoToArtist: { bid, name, thumb in
+                    onNavigate(.artist(browseId: bid, name: name, thumbnailURL: thumb))
+                }
+            )
+            .padding(.vertical, 6)
+        } else {
+            Button {
+                handleItemTap(item, allTracks: tracks)
+            } label: {
+                HStack(spacing: 12) {
+                    if let rank = item.rank {
+                        Text("\(rank)")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Brand.accent)
+                            .frame(width: 24, alignment: .center)
+                    }
+                    ArtworkImageView(
+                        candidates: item.artworkCandidates,
+                        size: 48,
+                        cornerRadius: item.kind == .artist ? 24 : 8
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                        if !item.subtitle.isEmpty {
+                            Text(item.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 6)
         }
     }
 

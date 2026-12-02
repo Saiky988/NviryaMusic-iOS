@@ -102,6 +102,7 @@ enum AudioBeatAnalyzer {
                 }
             )
 
+            #if compiler(>=6.2)
             var tapRef: MTAudioProcessingTap?
             let createStatus = MTAudioProcessingTapCreate(
                 kCFAllocatorDefault,
@@ -109,11 +110,23 @@ enum AudioBeatAnalyzer {
                 kMTAudioProcessingTapCreationFlag_PostEffects,
                 &tapRef
             )
-
             guard createStatus == noErr, let tap = tapRef else {
                 Unmanaged<AudioTapContext>.fromOpaque(opaqueContext).release()
                 return
             }
+            #else
+            var tapRef: Unmanaged<MTAudioProcessingTap>?
+            let createStatus = MTAudioProcessingTapCreate(
+                kCFAllocatorDefault,
+                &callbacks,
+                kMTAudioProcessingTapCreationFlag_PostEffects,
+                &tapRef
+            )
+            guard createStatus == noErr, let tap = tapRef?.takeRetainedValue() else {
+                Unmanaged<AudioTapContext>.fromOpaque(opaqueContext).release()
+                return
+            }
+            #endif
 
             let params = AVMutableAudioMixInputParameters(track: track)
             params.audioTapProcessor = tap
