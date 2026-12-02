@@ -41,6 +41,7 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var isLoadingLyrics: Bool = false
 
     @Published private(set) var audioQualityLabel: String?
+    @Published private(set) var audioCodecShortLabel: String?
     @Published var isShowingNowPlaying: Bool = false
 
     let progress = PlaybackProgressStore()
@@ -358,6 +359,7 @@ final class AudioPlayerManager: ObservableObject {
         stopDSPEngine()
         player.removeAllItems()
         audioQualityLabel = nil
+        audioCodecShortLabel = nil
         queue.removeAll()
         originalQueue.removeAll()
         currentTrack = nil
@@ -442,12 +444,14 @@ final class AudioPlayerManager: ObservableObject {
         dspTempCacheTask?.cancel()
         stopDSPEngine()
         audioQualityLabel = nil
+        audioCodecShortLabel = nil
 
         if let localURL = downloads.localAudioURL(for: track.id) {
             Task { [weak self] in
-                let label = await AudioQualityInspector.qualityLabel(for: localURL)
+                let info = await AudioQualityInspector.inspect(localURL: localURL)
                 guard let self, self.currentTrack?.id == track.id else { return }
-                self.audioQualityLabel = label
+                self.audioQualityLabel = info.full
+                self.audioCodecShortLabel = info.short
             }
             if startDSPEngine(fileURL: localURL, startAt: resumeTime, track: track) {
                 return
@@ -505,6 +509,7 @@ final class AudioPlayerManager: ObservableObject {
                 }
 
                 self.audioQualityLabel = stream.qualityBadgeLabel
+                self.audioCodecShortLabel = stream.shortCodecLabel
 
                 // If we already cached this track's progressive stream locally for DSP, play directly through AVAudioEngine
                 if self.cachedDSPTempTrackId == track.id,

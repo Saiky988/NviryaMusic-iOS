@@ -210,10 +210,27 @@ final class DSPAudioEngine {
     // MARK: - Live DSP Parameter Updates
 
     func apply(fx: AudioFXManager, baseRate: Float) {
-        // 1. 10-Band Graphic EQ
-        eqNode.bypass = !fx.eqEnabled
+        if fx.isTemporarilyBypassed {
+            eqNode.bypass = true
+            eqNode.globalGain = 0
+            reverbNode.wetDryMix = 0
+            timePitchNode.rate = min(max(baseRate, 0.5), 2.0)
+            timePitchNode.pitch = 0
+            updateSpatialOscillator(enabled: false, cycleSeconds: fx.spatial8DSpeed, balance: 0, fx: fx)
+            return
+        }
+
+        // 1. 10-Band Graphic EQ + Loudness Contour & Global Gain
+        let loudnessScale = fx.loudnessEnabled ? (fx.loudnessAmount / 100.0) : 0
+        let loudnessContour: [Float] = [3.6, 3.0, 1.8, 0.4, 0.0, 0.0, 0.6, 1.4, 2.2, 2.6]
+        let anyEQ = fx.eqEnabled || fx.loudnessEnabled
+        eqNode.bypass = !anyEQ
+        eqNode.globalGain = fx.loudnessEnabled ? (loudnessScale * 4.5) : 0
+
         for i in 0..<min(10, fx.eqBands.count) {
-            eqNode.bands[i].gain = fx.eqEnabled ? fx.eqBands[i] : 0
+            let userGain = fx.eqEnabled ? fx.eqBands[i] : 0
+            let loudBoost = loudnessContour[i] * loudnessScale
+            eqNode.bands[i].gain = min(max(userGain + loudBoost, -12), 14)
         }
 
         // 2. Reverb (or subtle spatial room when 8D is active)
@@ -232,29 +249,37 @@ final class DSPAudioEngine {
         timePitchNode.rate = min(max(effectiveRate, 0.5), 2.0)
         timePitchNode.pitch = fx.vibeMode.pitchCents
 
-        // 4. 8D Spatial Pan Oscillator
-        updateSpatialOscillator(enabled: fx.spatial8DEnabled, cycleSeconds: fx.spatial8DSpeed)
+        // 4. 8D Spatial Pan Oscillator or Stereo Balance
+        updateSpatialOscillator(
+            enabled: fx.spatial8DEnabled,
+            cycleSeconds: fx.spatial8DSpeed,
+            balance: fx.stereoBalance,
+            fx: fx
+        )
     }
 
-    private func updateSpatialOscillator(enabled: Bool, cycleSeconds: Double) {
+    private func updateSpatialOscillator(enabled: Bool, cycleSeconds: Double, balance: Float, fx: AudioFXManager) {
         spatialTimer?.invalidate()
         spatialTimer = nil
 
         guard enabled else {
-            playerNode.pan = 0
+            playerNode.pan = min(max(balance, -1), 1)
+            fx.liveSpatialPan = Double(playerNode.pan)
             return
         }
 
         let period = max(4.0, min(cycleSeconds, 16.0))
         let tickInterval = 1.0 / 30.0
-        spatialTimer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+        spatialTimer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self, weak fx] _ in
+            Task { @MainActor [weak self, weak fx] in
                 guard let self, self.isPlaying else { return }
                 self.spatialPhase += (2.0 * Double.pi * tickInterval) / period
                 if self.spatialPhase > 2.0 * Double.pi {
                     self.spatialPhase -= 2.0 * Double.pi
                 }
-                self.playerNode.pan = Float(sin(self.spatialPhase)) * 0.88
+                let panVal = sin(self.spatialPhase) * 0.88
+                self.playerNode.pan = Float(panVal)
+                fx?.liveSpatialPan = panVal
             }
         }
     }

@@ -209,7 +209,7 @@ struct NowPlayingOverlayHost: View {
                     y: isOpen ? -4 : 6
                 )
                 .position(x: cardRect.midX, y: cardRect.midY)
-                .animation(.spring(response: 0.52, dampingFraction: 0.72, blendDuration: 0.12), value: isOpen)
+                .animation(.spring(response: 0.38, dampingFraction: 0.90), value: isOpen)
                 .animation(.spring(response: 0.40, dampingFraction: 0.84), value: panelMode)
                 .animation(.spring(response: 0.42, dampingFraction: 0.84), value: artworkStyle)
                 .animation(.spring(response: 0.46, dampingFraction: 0.82), value: player.isPlaying)
@@ -340,7 +340,7 @@ struct NowPlayingOverlayHost: View {
         .contentShape(Rectangle())
         .onTapGesture {
             Haptics.light()
-            withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
                 player.isShowingNowPlaying = true
             }
         }
@@ -354,7 +354,7 @@ struct NowPlayingOverlayHost: View {
                 .onEnded { value in
                     if value.translation.height < -24 {
                         Haptics.light()
-                        withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
                             miniDragOffset = 0
                             player.isShowingNowPlaying = true
                         }
@@ -473,34 +473,7 @@ struct NowPlayingOverlayHost: View {
                     .padding(.horizontal, 26)
                     .padding(.top, 6)
 
-                    if let quality = player.audioQualityLabel {
-                        Button {
-                            Haptics.light()
-                            showAudioFXSheet = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: audioFX.hasActiveEffects ? "slider.horizontal.3" : "waveform")
-                                    .font(.caption2.weight(.bold))
-                                Text(quality)
-                                    .font(.caption2.monospacedDigit().weight(.semibold))
-                                if audioFX.hasActiveEffects {
-                                    Circle()
-                                        .fill(Brand.accent)
-                                        .frame(width: 6, height: 6)
-                                }
-                            }
-                            .foregroundStyle(Color.white.opacity(0.88))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 5)
-                            .background(Color.white.opacity(0.14), in: Capsule(style: .continuous))
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
-                            )
-                        }
-                        .buttonStyle(PressScaleButtonStyle())
-                        .padding(.top, 6)
-                    }
+
 
                     transportControls
                         .padding(.horizontal, 26)
@@ -539,7 +512,7 @@ struct NowPlayingOverlayHost: View {
     }
 
     private func closeSheet() {
-        withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
             dismissDragOffset = 0
             horizontalSwipeOffset = 0
             player.isShowingNowPlaying = false
@@ -568,10 +541,36 @@ struct NowPlayingOverlayHost: View {
                         .foregroundStyle(Color.white)
                         .lineLimit(1)
 
-                    Text(track.artist)
-                        .font(.body)
-                        .foregroundStyle(Color.white.opacity(0.72))
-                        .lineLimit(1)
+                    HStack(spacing: 7) {
+                        Text(track.artist)
+                            .font(.body)
+                            .foregroundStyle(Color.white.opacity(0.72))
+                            .lineLimit(1)
+
+                        if let codec = player.audioCodecShortLabel {
+                            Button {
+                                Haptics.light()
+                                showAudioFXSheet = true
+                            } label: {
+                                Text(codec)
+                                    .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                    .tracking(0.4)
+                                    .foregroundStyle(Color.white.opacity(audioFX.hasActiveEffects ? 1.0 : 0.85))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .strokeBorder(
+                                                Color.white.opacity(audioFX.hasActiveEffects ? 0.95 : 0.65),
+                                                lineWidth: 0.9
+                                            )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .layoutPriority(1)
+                            .accessibilityLabel("Audio quality \(codec), open Sound & Effects")
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 

@@ -1033,7 +1033,8 @@ actor InnerTubeService {
         guard !items.isEmpty else { return nil }
 
         let layout: BrowseSectionLayout = {
-            if hasRanks { return .rankedSongs }
+            let hasTracks = items.contains(where: { $0.track != nil })
+            if hasRanks && hasTracks { return .rankedSongs }
             if numPerCol >= 3 && items.allSatisfy({ $0.track != nil }) { return .fourRowSongs }
             if wideCount > items.count / 2 { return .wideVideos }
             return .carousel

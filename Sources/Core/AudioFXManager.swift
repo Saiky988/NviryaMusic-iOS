@@ -71,6 +71,16 @@ enum ReverbRoomPreset: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    var decaySeconds: Double {
+        switch self {
+        case .smallRoom: return 0.6
+        case .mediumHall: return 1.4
+        case .largeHall: return 2.4
+        case .cathedral: return 3.8
+        case .plate: return 1.8
+        }
+    }
+
     var avPreset: AVAudioUnitReverbPreset {
         switch self {
         case .smallRoom: return .smallRoom
@@ -94,14 +104,6 @@ enum AudioVibeMode: String, CaseIterable, Identifiable, Codable {
         case .normal: return "Normal"
         case .slowedReverb: return "Slowed + Reverb"
         case .nightcore: return "Nightcore"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .normal: return "1.0x"
-        case .slowedReverb: return "0.85x · Hall"
-        case .nightcore: return "1.20x · Speed Up"
         }
     }
 
@@ -129,28 +131,43 @@ final class AudioFXManager: ObservableObject {
     static let bandFrequencies: [Float] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
     static let bandLabels: [String] = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"]
 
+    // 10-Band EQ
     @Published var eqEnabled: Bool = false { didSet { persistAndNotify() } }
     @Published var eqPreset: EQPreset = .flat { didSet { persistAndNotify() } }
     @Published var eqBands: [Float] = Array(repeating: 0, count: 10) { didSet { persistAndNotify() } }
 
+    // Loudness, Bass Enhancer & Stereo Balance
+    @Published var loudnessEnabled: Bool = false { didSet { persistAndNotify() } }
+    @Published var loudnessAmount: Float = 40 { didSet { persistAndNotify() } } // 0...100%
+    @Published var stereoBalance: Float = 0 { didSet { persistAndNotify() } }  // -1.0 (L) ... +1.0 (R)
+
+    // Reverb
     @Published var reverbEnabled: Bool = false { didSet { persistAndNotify() } }
     @Published var reverbPreset: ReverbRoomPreset = .mediumHall { didSet { persistAndNotify() } }
     @Published var reverbMix: Float = 22 { didSet { persistAndNotify() } } // 0...65%
 
+    // 8D Spatial Audio
     @Published var spatial8DEnabled: Bool = false { didSet { persistAndNotify() } }
     @Published var spatial8DSpeed: Double = 8.0 { didSet { persistAndNotify() } } // 4...16s per cycle
+    @Published var liveSpatialPan: Double = 0 // -1...1 for live 8D radar preview
 
+    // Vibe Mode
     @Published var vibeMode: AudioVibeMode = .normal { didSet { persistAndNotify() } }
 
+    // Instant A/B Bypass ("Hold to Compare Original")
+    @Published var isTemporarilyBypassed: Bool = false { didSet { onFXChanged?() } }
+
+    // Hardware Output Route
     @Published private(set) var outputRouteName: String = "iPhone Speaker"
     @Published private(set) var outputRouteIcon: String = "speaker.wave.2.fill"
 
-    /// Called whenever any DSP setting changes so AudioPlayerManager updates its AVAudioEngine graph live.
     var onFXChanged: (() -> Void)?
 
     var hasActiveEffects: Bool {
         let eqActive = eqEnabled && eqBands.contains(where: { abs($0) > 0.1 })
-        return eqActive || (reverbEnabled && reverbMix > 0.5) || spatial8DEnabled || vibeMode != .normal
+        let loudActive = loudnessEnabled && loudnessAmount > 1
+        let balActive = abs(stereoBalance) > 0.02
+        return eqActive || loudActive || balActive || (reverbEnabled && reverbMix > 0.5) || spatial8DEnabled || vibeMode != .normal
     }
 
     private var isRestoring = false
@@ -160,6 +177,9 @@ final class AudioFXManager: ObservableObject {
         static let eqEnabled = "nvirya_fx_eq_enabled"
         static let eqPreset = "nvirya_fx_eq_preset"
         static let eqBands = "nvirya_fx_eq_bands"
+        static let loudnessEnabled = "nvirya_fx_loudness_enabled"
+        static let loudnessAmount = "nvirya_fx_loudness_amount"
+        static let stereoBalance = "nvirya_fx_stereo_balance"
         static let reverbEnabled = "nvirya_fx_reverb_enabled"
         static let reverbPreset = "nvirya_fx_reverb_preset"
         static let reverbMix = "nvirya_fx_reverb_mix"
@@ -188,7 +208,7 @@ final class AudioFXManager: ObservableObject {
         }
     }
 
-    // MARK: - Quick Actions
+    // MARK: - Actions
 
     func selectEQPreset(_ preset: EQPreset) {
         Haptics.selection()
@@ -233,50 +253,26 @@ final class AudioFXManager: ObservableObject {
         persistAndNotify()
     }
 
-    func applyQuickCard(_ card: QuickFXCard) {
-        Haptics.medium()
-        isRestoring = true
-        switch card {
-        case .normal:
-            eqEnabled = false
-            eqPreset = .flat
-            eqBands = EQPreset.flat.gains
-            reverbEnabled = false
-            spatial8DEnabled = false
-            vibeMode = .normal
-        case .bassBoost:
-            eqEnabled = true
-            eqPreset = .bassBoost
-            eqBands = EQPreset.bassBoost.gains
-        case .slowedReverb:
-            vibeMode = .slowedReverb
-            reverbEnabled = true
-            reverbPreset = .largeHall
-            reverbMix = 25
-        case .spatial8D:
-            spatial8DEnabled.toggle()
-        }
-        isRestoring = false
-        persistAndNotify()
-    }
-
     func resetAll() {
         Haptics.light()
         isRestoring = true
         eqEnabled = false
         eqPreset = .flat
         eqBands = EQPreset.flat.gains
+        loudnessEnabled = false
+        loudnessAmount = 40
+        stereoBalance = 0
         reverbEnabled = false
         reverbPreset = .mediumHall
         reverbMix = 22
         spatial8DEnabled = false
         spatial8DSpeed = 8.0
+        liveSpatialPan = 0
         vibeMode = .normal
+        isTemporarilyBypassed = false
         isRestoring = false
         persistAndNotify()
     }
-
-    // MARK: - Hardware Output Route Badge
 
     func refreshOutputRoute() {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
@@ -316,6 +312,13 @@ final class AudioFXManager: ObservableObject {
         if let savedBands = d.array(forKey: Keys.eqBands) as? [Double], savedBands.count == 10 {
             eqBands = savedBands.map { Float(min(max($0, -12), 12)) }
         }
+        loudnessEnabled = d.bool(forKey: Keys.loudnessEnabled)
+        if d.object(forKey: Keys.loudnessAmount) != nil {
+            loudnessAmount = min(max(d.float(forKey: Keys.loudnessAmount), 0), 100)
+        }
+        if d.object(forKey: Keys.stereoBalance) != nil {
+            stereoBalance = min(max(d.float(forKey: Keys.stereoBalance), -1), 1)
+        }
         reverbEnabled = d.bool(forKey: Keys.reverbEnabled)
         if let raw = d.string(forKey: Keys.reverbPreset), let r = ReverbRoomPreset(rawValue: raw) {
             reverbPreset = r
@@ -339,6 +342,9 @@ final class AudioFXManager: ObservableObject {
         d.set(eqEnabled, forKey: Keys.eqEnabled)
         d.set(eqPreset.rawValue, forKey: Keys.eqPreset)
         d.set(eqBands.map(Double.init), forKey: Keys.eqBands)
+        d.set(loudnessEnabled, forKey: Keys.loudnessEnabled)
+        d.set(loudnessAmount, forKey: Keys.loudnessAmount)
+        d.set(stereoBalance, forKey: Keys.stereoBalance)
         d.set(reverbEnabled, forKey: Keys.reverbEnabled)
         d.set(reverbPreset.rawValue, forKey: Keys.reverbPreset)
         d.set(reverbMix, forKey: Keys.reverbMix)
@@ -346,32 +352,5 @@ final class AudioFXManager: ObservableObject {
         d.set(spatial8DSpeed, forKey: Keys.spatial8DSpeed)
         d.set(vibeMode.rawValue, forKey: Keys.vibeMode)
         onFXChanged?()
-    }
-}
-
-enum QuickFXCard: String, CaseIterable, Identifiable {
-    case normal
-    case bassBoost
-    case slowedReverb
-    case spatial8D
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .normal: return "Normal"
-        case .bassBoost: return "Bass Boost"
-        case .slowedReverb: return "Slowed + Reverb"
-        case .spatial8D: return "8D Audio"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .normal: return "waveform"
-        case .bassBoost: return "speaker.wave.3.fill"
-        case .slowedReverb: return "sparkles"
-        case .spatial8D: return "headphones.circle.fill"
-        }
     }
 }

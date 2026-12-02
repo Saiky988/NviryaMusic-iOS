@@ -197,6 +197,48 @@ struct BrowseSectionView: View {
                                     Divider()
                                         .padding(.leading, (item.rank != nil ? 86 : 60))
                                 }
+                            } else {
+                                Button {
+                                    handleItemTap(item, allTracks: tracks)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        if let rank = item.rank {
+                                            Text(rank)
+                                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                                .foregroundStyle(Brand.accent)
+                                                .frame(width: 24, alignment: .center)
+                                        }
+                                        ArtworkImageView(
+                                            candidates: item.artworkCandidates,
+                                            size: 48,
+                                            cornerRadius: item.kind == .artist ? 24 : 8
+                                        )
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(Color.primary)
+                                                .lineLimit(1)
+                                            if !item.subtitle.isEmpty {
+                                                Text(item.subtitle)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.vertical, 6)
+
+                                if rowIdx < colItems.count - 1 {
+                                    Divider()
+                                        .padding(.leading, (item.rank != nil ? 86 : 60))
+                                }
                             }
                         }
                     }

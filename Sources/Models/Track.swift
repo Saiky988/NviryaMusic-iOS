@@ -545,15 +545,26 @@ struct StreamInfo: Sendable {
         }
         return "AUDIO • \(kbps) kbps"
     }
+
+    /// Minimalist short codec tag for NowPlayingSheet (e.g. "AAC", "OPUS", "LOSSLESS", "HLS").
+    var shortCodecLabel: String {
+        let lower = mimeType.lowercased()
+        if lower.contains("mpegurl") { return "HLS" }
+        if lower.contains("flac") || lower.contains("alac") { return "LOSSLESS" }
+        if lower.contains("opus") { return "OPUS" }
+        if lower.contains("mp4a") || lower.contains("audio/mp4") || lower.contains("aac") { return "AAC" }
+        if lower.contains("mp3") || lower.contains("mpeg") { return "MP3" }
+        return "AUDIO"
+    }
 }
 
 enum AudioQualityInspector {
     /// Inspects a local downloaded audio file's AudioStreamBasicDescription to extract exact codec & sample rate.
-    static func qualityLabel(for localURL: URL) async -> String {
+    static func inspect(localURL: URL) async -> (full: String, short: String) {
         let asset = AVURLAsset(url: localURL)
         guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
               let audioTrack = tracks.first else {
-            return "AAC • LOCAL"
+            return ("AAC • LOCAL", "AAC")
         }
         let estimatedBitrate = (try? await audioTrack.load(.estimatedDataRate)) ?? 0
         let kbps = estimatedBitrate > 0 ? Int((estimatedBitrate / 1000.0).rounded()) : 0
@@ -565,18 +576,22 @@ enum AudioQualityInspector {
             let sampleKHz = asbd.mSampleRate > 0 ? String(format: "%.1f kHz", asbd.mSampleRate / 1000.0) : "44.1 kHz"
             switch asbd.mFormatID {
             case kAudioFormatFLAC, kAudioFormatAppleLossless, kAudioFormatLinearPCM:
-                return "LOSSLESS • \(sampleKHz)"
+                return ("LOSSLESS • \(sampleKHz)", "LOSSLESS")
             case kAudioFormatOpus:
-                return kbps > 0 ? "OPUS • \(kbps) kbps" : "OPUS • \(sampleKHz)"
+                return (kbps > 0 ? "OPUS • \(kbps) kbps" : "OPUS • \(sampleKHz)", "OPUS")
             case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2:
-                return kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • \(sampleKHz)"
+                return (kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • \(sampleKHz)", "AAC")
             case kAudioFormatMPEGLayer3:
-                return kbps > 0 ? "MP3 • \(kbps) kbps" : "MP3 • \(sampleKHz)"
+                return (kbps > 0 ? "MP3 • \(kbps) kbps" : "MP3 • \(sampleKHz)", "MP3")
             default:
-                return kbps > 0 ? "AAC • \(kbps) kbps" : "AUDIO • \(sampleKHz)"
+                return (kbps > 0 ? "AAC • \(kbps) kbps" : "AUDIO • \(sampleKHz)", "AAC")
             }
         }
-        return kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • LOCAL"
+        return (kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • LOCAL", "AAC")
+    }
+
+    static func qualityLabel(for localURL: URL) async -> String {
+        await inspect(localURL: localURL).full
     }
 }
 
