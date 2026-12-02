@@ -721,25 +721,31 @@ struct ArtistDetailView: View {
     let initialThumbnailURL: String?
 
     @EnvironmentObject private var player: AudioPlayerManager
+    @Environment(\.colorScheme) private var colorScheme
     @State private var detail: ArtistDetail?
     @State private var isLoading: Bool = true
     @State private var showAllTopSongs: Bool = false
     @State private var expandAbout: Bool = false
     @State private var errorText: String?
 
+    private var artworkCandidates: [URL] {
+        detail?.artworkCandidates
+            ?? ArtworkURLHelper.highResCandidates(from: initialThumbnailURL)
+    }
+
+    private var displayName: String {
+        detail?.name ?? initialName
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                heroBanner
-
-                if let songs = detail?.topSongs, !songs.isEmpty {
-                    actionPills(songs: songs)
-                }
+                artistHeader
 
                 if isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
+                        .padding(.top, 36)
                 } else if let errorText {
                     VStack(spacing: 12) {
                         Text(errorText)
@@ -751,7 +757,7 @@ struct ArtistDetailView: View {
                         .buttonStyle(.bordered)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 32)
+                    .padding(.top, 28)
                 } else if let detail {
                     if !detail.topSongs.isEmpty {
                         topSongsSection(detail.topSongs)
@@ -762,126 +768,107 @@ struct ArtistDetailView: View {
                     }
 
                     if let desc = detail.description, !desc.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("About \(detail.name)")
-                                .font(.title2.bold())
-
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(desc)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(expandAbout ? nil : 4)
-
-                                Button(expandAbout ? "Show Less" : "Read More") {
-                                    withAnimation(.easeInOut(duration: 0.22)) {
-                                        expandAbout.toggle()
-                                    }
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Brand.accent)
-                            }
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            )
-                        }
-                        .padding(.horizontal, 20)
+                        aboutArtistSection(name: detail.name, description: desc)
                     }
                 }
             }
             .padding(.bottom, player.currentTrack != nil ? 96 : 32)
         }
-        .ignoresSafeArea(edges: .top)
         .background(Color(uiColor: .systemBackground))
+        .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await loadArtist()
         }
     }
 
-    private var heroBanner: some View {
-        let candidates = detail?.artworkCandidates
-            ?? ArtworkURLHelper.highResCandidates(from: initialThumbnailURL)
-        let displayName = detail?.name ?? initialName
+    // MARK: - Harmonious Native Artist Header (Soft Ambient Aura + Centered Portrait)
 
-        return ZStack(alignment: .bottomLeading) {
-            GeometryReader { geo in
-                ArtworkImageView(candidates: candidates, size: max(geo.size.width, 360), cornerRadius: 0)
-                    .frame(width: geo.size.width, height: 320)
-                    .clipped()
-            }
-            .frame(height: 320)
+    private var artistHeader: some View {
+        ZStack(alignment: .top) {
+            // Soft blurred ambient artwork wash that dissolves cleanly into systemBackground
+            ArtworkImageView(candidates: artworkCandidates, size: 320, cornerRadius: 0)
+                .frame(maxWidth: .infinity)
+                .frame(height: 240)
+                .clipped()
+                .blur(radius: 44)
+                .scaleEffect(1.18)
+                .opacity(colorScheme == .dark ? 0.34 : 0.20)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.black, location: 0.0),
+                            .init(color: Color.black.opacity(0.75), location: 0.45),
+                            .init(color: Color.clear, location: 1.0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .allowsHitTesting(false)
 
-            LinearGradient(
-                stops: [
-                    .init(color: Color.black.opacity(0.28), location: 0.0),
-                    .init(color: Color.clear, location: 0.30),
-                    .init(color: Color.black.opacity(0.45), location: 0.68),
-                    .init(color: Color.black.opacity(0.86), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 320)
+            VStack(spacing: 14) {
+                // Circular Artist Portrait matching Discover & Search avatars
+                ArtworkImageView(candidates: artworkCandidates, size: 164, cornerRadius: 82)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    )
+                    .shadow(
+                        color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.16),
+                        radius: 18,
+                        y: 8
+                    )
+                    .padding(.top, 16)
 
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(spacing: 5) {
                     Text(displayName)
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color.white)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Color.primary)
+                        .multilineTextAlignment(.center)
                         .lineLimit(2)
 
                     if let subs = detail?.subscribers, !subs.isEmpty {
-                        Text(subs)
+                        Text("Artist · \(subs)")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.white.opacity(0.78))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Artist")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
+                .padding(.horizontal, 24)
 
-                Spacer()
-
-                if let first = detail?.topSongs.first, let songs = detail?.topSongs {
-                    Button {
-                        player.play(track: first, inQueue: songs)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(Color.white)
-                            .frame(width: 50, height: 50)
-                            .background(Brand.accent, in: Circle())
-                            .shadow(color: Brand.accent.opacity(0.45), radius: 10, y: 4)
-                    }
-                    .buttonStyle(.plain)
+                if let songs = detail?.topSongs, !songs.isEmpty {
+                    actionPills(songs: songs)
+                        .padding(.top, 4)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity)
         }
-        .frame(height: 320)
     }
 
     private func actionPills(songs: [Track]) -> some View {
         HStack(spacing: 12) {
             Button {
+                Haptics.light()
                 if let first = songs.first {
                     player.play(track: first, inQueue: songs)
                 }
             } label: {
                 Label("Play", systemImage: "play.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
+                    .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(
-                        Color(uiColor: .secondarySystemFill),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
+                    .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .shadow(color: Brand.accent.opacity(0.24), radius: 8, y: 4)
             }
             .buttonStyle(.plain)
 
             Button {
+                Haptics.light()
                 let shuffled = songs.shuffled()
                 if let pick = shuffled.first {
                     player.play(track: pick, inQueue: shuffled)
@@ -900,18 +887,19 @@ struct ArtistDetailView: View {
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 20)
-        .padding(.top, -8)
     }
 
     private func topSongsSection(_ songs: [Track]) -> some View {
         let visible = showAllTopSongs ? songs : Array(songs.prefix(5))
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("Top Songs")
                     .font(.title2.bold())
+                    .foregroundStyle(Color.primary)
                 Spacer()
                 if songs.count > 5 {
                     Button(showAllTopSongs ? "Show Less" : "See All") {
+                        Haptics.light()
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showAllTopSongs.toggle()
                         }
@@ -936,6 +924,37 @@ struct ArtistDetailView: View {
                 }
             }
         }
+    }
+
+    private func aboutArtistSection(name: String, description: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("About \(name)")
+                .font(.title2.bold())
+                .foregroundStyle(Color.primary)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(description)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(expandAbout ? nil : 4)
+
+                Button(expandAbout ? "Show Less" : "Read More") {
+                    Haptics.light()
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        expandAbout.toggle()
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Brand.accent)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+        }
+        .padding(.horizontal, 20)
     }
 
     private func loadArtist() async {
