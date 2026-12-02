@@ -226,7 +226,10 @@ struct BrowseSectionView: View {
                     ArtworkImageView(
                         candidates: item.artworkCandidates,
                         size: 48,
-                        cornerRadius: item.kind == .artist ? 24 : 8
+                        cornerRadius: {
+                            if case .artist = item.kind { return 24 }
+                            return 8
+                        }()
                     )
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.title)
