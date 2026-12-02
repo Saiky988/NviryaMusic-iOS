@@ -40,6 +40,7 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var lyrics: LyricsResult?
     @Published private(set) var isLoadingLyrics: Bool = false
 
+    @Published private(set) var audioQualityLabel: String?
     @Published var isShowingNowPlaying: Bool = false
 
     let progress = PlaybackProgressStore()
@@ -49,7 +50,15 @@ final class AudioPlayerManager: ObservableObject {
     static let supportedRates: [Float] = [0.75, 1.0, 1.25, 1.5]
 
     private let library: LibraryStore
+    private let downloads: DownloadManager
+    private let audioFX: AudioFXManager
     private let player = AVQueuePlayer()
+    private let dspEngine = DSPAudioEngine()
+    private var isUsingDSPEngine: Bool = false
+    private var dspTimer: Timer?
+    private var dspTempCacheTask: Task<Void, Never>?
+    private var cachedDSPTempFileURL: URL?
+    private var cachedDSPTempTrackId: String?
     nonisolated(unsafe) private var timeObserverToken: Any?
     nonisolated(unsafe) private var notificationObservers: [NSObjectProtocol] = []
 
@@ -69,10 +78,13 @@ final class AudioPlayerManager: ObservableObject {
     private var hasHandledEndForCurrentItem: Bool = false
     private var cachedArtworkImage: UIImage?
 
-    init(library: LibraryStore) {
+    init(library: LibraryStore, downloads: DownloadManager, audioFX: AudioFXManager) {
         self.library = library
+        self.downloads = downloads
+        self.audioFX = audioFX
         configureRemoteCommands()
         observePlayer()
+        configureDSPCallbacks()
     }
 
     deinit {
@@ -127,7 +139,11 @@ final class AudioPlayerManager: ObservableObject {
     }
 
     func pause() {
-        player.pause()
+        if isUsingDSPEngine {
+            dspEngine.pause()
+        } else {
+            player.pause()
+        }
         isPlaying = false
         beatPulse.beatIntensity = 0
         updateNowPlayingPlaybackState()
@@ -136,12 +152,20 @@ final class AudioPlayerManager: ObservableObject {
     func resume() {
         guard currentTrack != nil else { return }
         activateAudioSessionIfNeeded()
-        player.volume = 1.0
+        setEffectiveVolume(1.0)
+        if isUsingDSPEngine && dspEngine.isLoaded {
+            dspEngine.apply(fx: audioFX, baseRate: playbackRate)
+            dspEngine.play()
+            isPlaying = true
+            updateNowPlayingPlaybackState()
+            return
+        }
         if player.currentItem == nil, queue.indices.contains(currentIndex) {
             startPlayback(at: currentIndex, resumeTime: progress.currentTime, forceRefresh: false)
             return
         }
-        player.playImmediately(atRate: playbackRate)
+        let rate = (audioFX.vibeMode == .normal) ? playbackRate : audioFX.vibeMode.rate
+        player.playImmediately(atRate: rate)
         isPlaying = true
         updateNowPlayingPlaybackState()
     }
@@ -192,8 +216,10 @@ final class AudioPlayerManager: ObservableObject {
     func setPlaybackRate(_ rate: Float) {
         playbackRate = rate
         Haptics.selection()
-        if isPlaying {
-            player.rate = rate
+        if isUsingDSPEngine {
+            dspEngine.apply(fx: audioFX, baseRate: rate)
+        } else if isPlaying {
+            player.rate = (audioFX.vibeMode == .normal) ? rate : audioFX.vibeMode.rate
         }
         updateNowPlayingPlaybackState()
     }
@@ -211,7 +237,7 @@ final class AudioPlayerManager: ObservableObject {
     func setSleepTimer(_ option: SleepTimerOption) {
         sleepTimerTask?.cancel()
         sleepTimerOption = option
-        player.volume = 1.0
+        setEffectiveVolume(1.0)
         Haptics.selection()
 
         switch option {
@@ -226,9 +252,9 @@ final class AudioPlayerManager: ObservableObject {
                     guard let self else { return }
                     let remaining = endDate.timeIntervalSinceNow
                     if remaining <= 0 {
-                        self.player.volume = 0.0
+                        self.setEffectiveVolume(0.0)
                         self.pause()
-                        self.player.volume = 1.0
+                        self.setEffectiveVolume(1.0)
                         self.sleepTimerOption = .off
                         self.sleepTimerRemaining = nil
                         return
@@ -236,7 +262,7 @@ final class AudioPlayerManager: ObservableObject {
                     self.sleepTimerRemaining = remaining
                     if remaining <= 5.0 {
                         let factor = max(0.0, min(1.0, Float(remaining / 5.0)))
-                        self.player.volume = factor
+                        self.setEffectiveVolume(factor)
                         try? await Task.sleep(nanoseconds: 100_000_000)
                     } else {
                         try? await Task.sleep(nanoseconds: 500_000_000)
@@ -261,9 +287,14 @@ final class AudioPlayerManager: ObservableObject {
     func seek(to time: TimeInterval) {
         let maxTime = progress.duration > 0 ? progress.duration : time
         let clamped = max(0, min(time, maxTime))
-        let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
         progress.currentTime = clamped
         updateActiveLyric(for: clamped)
+        if isUsingDSPEngine && dspEngine.isLoaded {
+            dspEngine.seek(to: clamped)
+            updateNowPlayingPlaybackState()
+            return
+        }
+        let cmTime = CMTime(seconds: clamped, preferredTimescale: 600)
         player.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.updateNowPlayingPlaybackState()
@@ -321,9 +352,12 @@ final class AudioPlayerManager: ObservableObject {
 
     func clearQueue() {
         loadTask?.cancel()
+        dspTempCacheTask?.cancel()
         lyricsTask?.cancel()
         relatedTask?.cancel()
+        stopDSPEngine()
         player.removeAllItems()
+        audioQualityLabel = nil
         queue.removeAll()
         originalQueue.removeAll()
         currentTrack = nil
@@ -372,12 +406,16 @@ final class AudioPlayerManager: ObservableObject {
         itemStatusCancellable?.cancel()
 
         currentTrack = track
-        currentArtworkCandidates = track.highResArtworkCandidates
+        var initialArtworkCandidates = track.highResArtworkCandidates
+        if let localArt = downloads.localArtworkURL(for: track.id) {
+            initialArtworkCandidates.insert(localArt, at: 0)
+        }
+        currentArtworkCandidates = initialArtworkCandidates
         errorMessage = nil
         isBuffering = true
         hasHandledEndForCurrentItem = false
         beatPulse.beatIntensity = 0
-        player.volume = 1.0
+        setEffectiveVolume(1.0)
 
         if resumeTime == 0 {
             progress.currentTime = 0
@@ -396,10 +434,40 @@ final class AudioPlayerManager: ObservableObject {
                 lyricState.activeLyricIndex = nil
                 isLoadingLyrics = true
             }
-            loadNowPlayingArtwork(for: track, candidates: track.highResArtworkCandidates)
+            loadNowPlayingArtwork(for: track, candidates: initialArtworkCandidates)
         }
 
         updateNowPlayingMetadata(for: track)
+
+        dspTempCacheTask?.cancel()
+        stopDSPEngine()
+        audioQualityLabel = nil
+
+        if let localURL = downloads.localAudioURL(for: track.id) {
+            Task { [weak self] in
+                let label = await AudioQualityInspector.qualityLabel(for: localURL)
+                guard let self, self.currentTrack?.id == track.id else { return }
+                self.audioQualityLabel = label
+            }
+            if startDSPEngine(fileURL: localURL, startAt: resumeTime, track: track) {
+                return
+            }
+            let item = AVPlayerItem(url: localURL)
+            AudioBeatAnalyzer.attachTap(to: item) { [weak self] level in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isPlaying else { return }
+                    self.beatPulse.beatIntensity = level
+                }
+            }
+            self.observeItemStatus(item, track: track, resumeTime: resumeTime)
+            self.player.removeAllItems()
+            self.player.replaceCurrentItem(with: item)
+            self.player.playImmediately(atRate: self.playbackRate)
+            self.isPlaying = true
+            self.isBuffering = false
+            self.updateNowPlayingMetadata(for: track)
+            return
+        }
 
         loadTask = Task { [weak self] in
             guard let self else { return }
@@ -436,6 +504,18 @@ final class AudioPlayerManager: ObservableObject {
                     self.loadLyrics(for: track, resolvedDuration: track.durationSeconds)
                 }
 
+                self.audioQualityLabel = stream.qualityBadgeLabel
+
+                // If we already cached this track's progressive stream locally for DSP, play directly through AVAudioEngine
+                if self.cachedDSPTempTrackId == track.id,
+                   let cachedFile = self.cachedDSPTempFileURL,
+                   FileManager.default.fileExists(atPath: cachedFile.path),
+                   self.startDSPEngine(fileURL: cachedFile, startAt: resumeTime, track: track) {
+                    return
+                }
+
+                // Start AVQueuePlayer immediately for zero-wait playback, and buffer progressive stream
+                // into a temporary file so AVAudioEngine DSP (10-band EQ, Reverb, 8D, Slowed+Reverb) engages seamlessly.
                 let item = AVPlayerItem(url: stream.url)
                 item.preferredForwardBufferDuration = 12
                 AudioBeatAnalyzer.attachTap(to: item) { [weak self] level in
@@ -449,9 +529,14 @@ final class AudioPlayerManager: ObservableObject {
                 self.player.removeAllItems()
                 self.player.replaceCurrentItem(with: item)
 
-                self.player.playImmediately(atRate: self.playbackRate)
+                let rate = (self.audioFX.vibeMode == .normal) ? self.playbackRate : self.audioFX.vibeMode.rate
+                self.player.playImmediately(atRate: rate)
                 self.isPlaying = true
                 self.updateNowPlayingMetadata(for: track)
+
+                if !stream.isHLS {
+                    self.prepareRemoteStreamForDSP(url: stream.url, track: track)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.isBuffering = false
@@ -465,7 +550,7 @@ final class AudioPlayerManager: ObservableObject {
         itemStatusCancellable = item.publisher(for: \.status)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] status in
-                guard let self else { return }
+                guard let self, !self.isUsingDSPEngine else { return }
                 switch status {
                 case .readyToPlay:
                     self.isBuffering = false
@@ -499,7 +584,7 @@ final class AudioPlayerManager: ObservableObject {
 
         if sleepTimerOption == .endOfTrack {
             pause()
-            player.volume = 1.0
+            setEffectiveVolume(1.0)
             sleepTimerOption = .off
             sleepTimerRemaining = nil
             return
@@ -617,7 +702,7 @@ final class AudioPlayerManager: ObservableObject {
         let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
         timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] cmTime in
             Task { @MainActor [weak self] in
-                guard let self, !self.isScrubbing else { return }
+                guard let self, !self.isScrubbing, !self.isUsingDSPEngine else { return }
                 let sec = cmTime.seconds
                 guard sec.isFinite && sec >= 0 else { return }
 
@@ -736,6 +821,173 @@ final class AudioPlayerManager: ObservableObject {
         }
 
         notificationObservers = [endObs, failObs, errorLogObs, interruptObs, routeObs]
+    }
+
+    // MARK: - AVAudioEngine Real-Time DSP Integration
+
+    private func setEffectiveVolume(_ volume: Float) {
+        let clamped = min(max(volume, 0), 1)
+        player.volume = clamped
+        dspEngine.setVolume(clamped)
+    }
+
+    private func configureDSPCallbacks() {
+        dspEngine.onTrackFinished = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.isUsingDSPEngine else { return }
+                self.handleTrackFinished()
+            }
+        }
+        dspEngine.onBeatLevel = { [weak self] level in
+            guard let self, self.isUsingDSPEngine, self.isPlaying else { return }
+            self.beatPulse.beatIntensity = level
+        }
+        audioFX.onFXChanged = { [weak self] in
+            guard let self else { return }
+            if self.isUsingDSPEngine {
+                self.dspEngine.apply(fx: self.audioFX, baseRate: self.playbackRate)
+                self.updateNowPlayingPlaybackState()
+            } else {
+                // If user just enabled DSP and we already have the local temp file buffered, hand off live!
+                if self.audioFX.hasActiveEffects,
+                   let track = self.currentTrack,
+                   self.cachedDSPTempTrackId == track.id,
+                   let fileURL = self.cachedDSPTempFileURL,
+                   FileManager.default.fileExists(atPath: fileURL.path) {
+                    let currentPos = self.progress.currentTime
+                    let wasPlaying = self.isPlaying
+                    self.player.pause()
+                    self.player.removeAllItems()
+                    if self.startDSPEngine(fileURL: fileURL, startAt: currentPos, track: track, autoPlay: wasPlaying) {
+                        return
+                    }
+                }
+                if self.isPlaying {
+                    let rate = (self.audioFX.vibeMode == .normal) ? self.playbackRate : self.audioFX.vibeMode.rate
+                    self.player.rate = rate
+                    self.updateNowPlayingPlaybackState()
+                }
+            }
+        }
+    }
+
+    @discardableResult
+    private func startDSPEngine(
+        fileURL: URL,
+        startAt: TimeInterval,
+        track: Track,
+        autoPlay: Bool = true
+    ) -> Bool {
+        do {
+            player.pause()
+            player.removeAllItems()
+            try dspEngine.load(
+                fileURL: fileURL,
+                startAt: startAt,
+                autoPlay: autoPlay,
+                fx: audioFX,
+                baseRate: playbackRate
+            )
+            isUsingDSPEngine = true
+            isBuffering = false
+            isPlaying = autoPlay
+            if dspEngine.duration > 0 {
+                if expectedTrackDuration <= 0 {
+                    expectedTrackDuration = dspEngine.duration
+                    progress.duration = dspEngine.duration
+                } else if dspEngine.duration < expectedTrackDuration * 1.15 && dspEngine.duration > expectedTrackDuration * 0.85 {
+                    progress.duration = dspEngine.duration
+                }
+            }
+            startDSPProgressTimer()
+            updateNowPlayingMetadata(for: track)
+            return true
+        } catch {
+            isUsingDSPEngine = false
+            return false
+        }
+    }
+
+    private func stopDSPEngine() {
+        dspTimer?.invalidate()
+        dspTimer = nil
+        if isUsingDSPEngine {
+            dspEngine.stop()
+            isUsingDSPEngine = false
+        }
+    }
+
+    private func startDSPProgressTimer() {
+        dspTimer?.invalidate()
+        dspTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isUsingDSPEngine, !self.isScrubbing else { return }
+                let sec = self.dspEngine.currentTime
+                guard sec.isFinite && sec >= 0 else { return }
+
+                if self.expectedTrackDuration > 5 && sec >= self.expectedTrackDuration - 0.35 && self.isPlaying {
+                    self.progress.currentTime = self.expectedTrackDuration
+                    self.handleTrackFinished()
+                    return
+                }
+
+                let clamped = self.progress.duration > 0 ? min(sec, self.progress.duration) : sec
+                self.progress.currentTime = clamped
+                self.updateActiveLyric(for: clamped)
+
+                if self.sleepTimerOption == .endOfTrack && self.progress.duration > 5 {
+                    let rem = self.progress.duration - clamped
+                    if rem <= 5.0 && rem >= 0 {
+                        self.setEffectiveVolume(max(0.0, min(1.0, Float(rem / 5.0))))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Downloads progressive audio stream to a bounded temporary file so AVAudioEngine can apply
+    /// real-time 10-band EQ, Reverb, 8D Spatial Pan, and Slowed+Reverb to online tracks seamlessly.
+    private func prepareRemoteStreamForDSP(url: URL, track: Track) {
+        dspTempCacheTask?.cancel()
+        dspTempCacheTask = Task.detached(priority: .utility) { [weak self] in
+            let cacheDir = FileManager.default.temporaryDirectory.appendingPathComponent("NviryaDSPStreamCache", isDirectory: true)
+            try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+
+            // Clean old temp files (keep cache bounded to current track)
+            if let existing = try? FileManager.default.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) {
+                for old in existing where !old.lastPathComponent.hasPrefix(track.id) {
+                    try? FileManager.default.removeItem(at: old)
+                }
+            }
+
+            let destURL = cacheDir.appendingPathComponent("\(track.id).m4a")
+            if !FileManager.default.fileExists(atPath: destURL.path) {
+                var req = URLRequest(url: url)
+                req.timeoutInterval = 35
+                guard let (tempFile, response) = try? await URLSession.shared.download(for: req),
+                      !Task.isCancelled,
+                      let http = response as? HTTPURLResponse,
+                      (200...299).contains(http.statusCode) else {
+                    return
+                }
+                try? FileManager.default.removeItem(at: destURL)
+                try? FileManager.default.moveItem(at: tempFile, to: destURL)
+            }
+
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.currentTrack?.id == track.id else { return }
+                self.cachedDSPTempFileURL = destURL
+                self.cachedDSPTempTrackId = track.id
+
+                // If DSP effects are enabled, hand off seamlessly from AVQueuePlayer to AVAudioEngine at current timestamp
+                if self.audioFX.hasActiveEffects && !self.isUsingDSPEngine {
+                    let currentPos = self.progress.currentTime
+                    let wasPlaying = self.isPlaying
+                    self.startDSPEngine(fileURL: destURL, startAt: currentPos, track: track, autoPlay: wasPlaying)
+                }
+            }
+        }
     }
 
     // MARK: - Now Playing & Remote Commands

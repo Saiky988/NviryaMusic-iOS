@@ -18,7 +18,9 @@ struct NowPlayingOverlayHost: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var keyboard: KeyboardObserver
+    @EnvironmentObject private var audioFX: AudioFXManager
 
     private var hideWhenCollapsed: Bool {
         keyboard.isVisible && !player.isShowingNowPlaying
@@ -40,6 +42,8 @@ struct NowPlayingOverlayHost: View {
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var starPopScale: CGFloat = 1.0
     @State private var showLyricsSyncPill: Bool = false
+    @State private var showAudioFXSheet: Bool = false
+    @State private var exportItem: ExportItem?
 
     /// Tracks active drag via @GestureState so even if iOS cancels a drag mid-gesture,
     /// the card ALWAYS snaps cleanly back and can never get stuck halfway.
@@ -163,12 +167,11 @@ struct NowPlayingOverlayHost: View {
                     .position(x: artTarget.rect.midX, y: artTarget.rect.midY)
                     .allowsHitTesting(false)
 
-                    // Collapsed MiniPlayer Row (interactive only while collapsed)
-                    if let track = player.currentTrack {
+                    // Collapsed MiniPlayer Row (clean instant hide while expanding/collapsing so text never ghosts over artwork)
+                    if let track = player.currentTrack, !isOpen {
                         miniPlayerRow(track: track)
                             .frame(width: miniW, height: miniH)
-                            .opacity(isOpen ? 0 : 1)
-                            .allowsHitTesting(!isOpen)
+                            .transition(.opacity.animation(.easeOut(duration: 0.14)))
                     }
 
                     // Expanded NowPlaying Foreground Controls (interactive only while open)
@@ -206,7 +209,7 @@ struct NowPlayingOverlayHost: View {
                     y: isOpen ? -4 : 6
                 )
                 .position(x: cardRect.midX, y: cardRect.midY)
-                .animation(.spring(response: 0.44, dampingFraction: 0.86), value: isOpen)
+                .animation(.spring(response: 0.52, dampingFraction: 0.72, blendDuration: 0.12), value: isOpen)
                 .animation(.spring(response: 0.40, dampingFraction: 0.84), value: panelMode)
                 .animation(.spring(response: 0.42, dampingFraction: 0.84), value: artworkStyle)
                 .animation(.spring(response: 0.46, dampingFraction: 0.82), value: player.isPlaying)
@@ -258,6 +261,9 @@ struct NowPlayingOverlayHost: View {
                 }
             }
         }
+        .sheet(isPresented: $showAudioFXSheet) {
+            AudioFXView()
+        }
         .onDisappear {
             cancelLyricsAutoHide()
         }
@@ -274,6 +280,9 @@ struct NowPlayingOverlayHost: View {
             withAnimation(.easeInOut(duration: 0.45)) {
                 ambientImage = loaded
             }
+        }
+        .sheet(item: $exportItem) { item in
+            ShareSheet(activityItems: [item.url])
         }
     }
 
@@ -331,7 +340,7 @@ struct NowPlayingOverlayHost: View {
         .contentShape(Rectangle())
         .onTapGesture {
             Haptics.light()
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+            withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
                 player.isShowingNowPlaying = true
             }
         }
@@ -345,7 +354,7 @@ struct NowPlayingOverlayHost: View {
                 .onEnded { value in
                     if value.translation.height < -24 {
                         Haptics.light()
-                        withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+                        withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
                             miniDragOffset = 0
                             player.isShowingNowPlaying = true
                         }
@@ -464,6 +473,35 @@ struct NowPlayingOverlayHost: View {
                     .padding(.horizontal, 26)
                     .padding(.top, 6)
 
+                    if let quality = player.audioQualityLabel {
+                        Button {
+                            Haptics.light()
+                            showAudioFXSheet = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: audioFX.hasActiveEffects ? "slider.horizontal.3" : "waveform")
+                                    .font(.caption2.weight(.bold))
+                                Text(quality)
+                                    .font(.caption2.monospacedDigit().weight(.semibold))
+                                if audioFX.hasActiveEffects {
+                                    Circle()
+                                        .fill(Brand.accent)
+                                        .frame(width: 6, height: 6)
+                                }
+                            }
+                            .foregroundStyle(Color.white.opacity(0.88))
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.14), in: Capsule(style: .continuous))
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6)
+                            )
+                        }
+                        .buttonStyle(PressScaleButtonStyle())
+                        .padding(.top, 6)
+                    }
+
                     transportControls
                         .padding(.horizontal, 26)
                         .padding(.top, 18)
@@ -501,7 +539,7 @@ struct NowPlayingOverlayHost: View {
     }
 
     private func closeSheet() {
-        withAnimation(.spring(response: 0.44, dampingFraction: 0.86)) {
+        withAnimation(.spring(response: 0.52, dampingFraction: 0.72)) {
             dismissDragOffset = 0
             horizontalSwipeOffset = 0
             player.isShowingNowPlaying = false
@@ -764,6 +802,16 @@ struct NowPlayingOverlayHost: View {
                         )
                     }
 
+                    Button {
+                        Haptics.selection()
+                        showAudioFXSheet = true
+                    } label: {
+                        Label(
+                            audioFX.hasActiveEffects ? "Sound & Effects (Active)" : "Sound & Effects (EQ · 8D)",
+                            systemImage: "slider.horizontal.3"
+                        )
+                    }
+
                     Divider()
 
                     Menu {
@@ -817,6 +865,12 @@ struct NowPlayingOverlayHost: View {
                         } label: {
                             Label("Add to Playlist", systemImage: "plus.square.on.square")
                         }
+                    }
+
+                    Divider()
+
+                    TrackDownloadMenuItems(track: track) { url in
+                        exportItem = ExportItem(url: url)
                     }
                 } label: {
                     Image(systemName: "ellipsis")

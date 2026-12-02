@@ -72,6 +72,15 @@ final class ImageCache {
                 continue
             }
 
+            if url.isFileURL {
+                if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+                    cache.setObject(image, forKey: key, cost: data.count)
+                    cache.setObject(image, forKey: primary.absoluteString as NSString, cost: data.count)
+                    return image
+                }
+                continue
+            }
+
             guard let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),

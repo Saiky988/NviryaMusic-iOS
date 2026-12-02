@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 import UIKit
@@ -347,6 +348,8 @@ enum BrowseSectionLayout: Hashable, Sendable {
     case wideVideos
     case moodCategories
     case featuredHero
+    case verticalGrid
+    case verticalList
 }
 
 struct BrowseSection: Identifiable, Hashable, Sendable {
@@ -519,6 +522,62 @@ struct StreamInfo: Sendable {
     let expiresAt: Date
     let durationSeconds: Int?
     let artworkURL: String?
+
+    var isHLS: Bool {
+        mimeType.lowercased().contains("mpegurl") || url.pathExtension.lowercased() == "m3u8"
+    }
+
+    /// Clean codec & bitrate badge label for NowPlayingSheet (e.g. "AAC • 131 kbps", "OPUS • 160 kbps", "HLS • AAC").
+    var qualityBadgeLabel: String {
+        let lower = mimeType.lowercased()
+        let kbps = max(1, Int((Double(bitrate) / 1000.0).rounded()))
+        if lower.contains("mpegurl") {
+            return "HLS • AAC"
+        }
+        if lower.contains("flac") || lower.contains("alac") {
+            return "LOSSLESS • 48 kHz"
+        }
+        if lower.contains("opus") {
+            return "OPUS • \(kbps) kbps"
+        }
+        if lower.contains("mp4a") || lower.contains("audio/mp4") || lower.contains("aac") {
+            return "AAC • \(kbps) kbps"
+        }
+        return "AUDIO • \(kbps) kbps"
+    }
+}
+
+enum AudioQualityInspector {
+    /// Inspects a local downloaded audio file's AudioStreamBasicDescription to extract exact codec & sample rate.
+    static func qualityLabel(for localURL: URL) async -> String {
+        let asset = AVURLAsset(url: localURL)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              let audioTrack = tracks.first else {
+            return "AAC • LOCAL"
+        }
+        let estimatedBitrate = (try? await audioTrack.load(.estimatedDataRate)) ?? 0
+        let kbps = estimatedBitrate > 0 ? Int((estimatedBitrate / 1000.0).rounded()) : 0
+
+        if let descriptions = try? await audioTrack.load(.formatDescriptions),
+           let desc = descriptions.first,
+           let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(desc) {
+            let asbd = asbdPtr.pointee
+            let sampleKHz = asbd.mSampleRate > 0 ? String(format: "%.1f kHz", asbd.mSampleRate / 1000.0) : "44.1 kHz"
+            switch asbd.mFormatID {
+            case kAudioFormatFLAC, kAudioFormatAppleLossless, kAudioFormatLinearPCM:
+                return "LOSSLESS • \(sampleKHz)"
+            case kAudioFormatOpus:
+                return kbps > 0 ? "OPUS • \(kbps) kbps" : "OPUS • \(sampleKHz)"
+            case kAudioFormatMPEG4AAC, kAudioFormatMPEG4AAC_HE, kAudioFormatMPEG4AAC_HE_V2:
+                return kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • \(sampleKHz)"
+            case kAudioFormatMPEGLayer3:
+                return kbps > 0 ? "MP3 • \(kbps) kbps" : "MP3 • \(sampleKHz)"
+            default:
+                return kbps > 0 ? "AAC • \(kbps) kbps" : "AUDIO • \(sampleKHz)"
+            }
+        }
+        return kbps > 0 ? "AAC • \(kbps) kbps" : "AAC • LOCAL"
+    }
 }
 
 struct LyricWord: Identifiable, Hashable, Sendable {
@@ -605,4 +664,154 @@ enum SleepTimerOption: Equatable, Hashable, Identifiable {
         .minutes(60),
         .endOfTrack
     ]
+}
+
+// MARK: - Offline Download & GrabShorts API Models
+
+struct DownloadedTrack: Identifiable, Codable, Hashable {
+    let id: String
+    let track: Track
+    let audioFileName: String
+    let artworkFileName: String?
+    let fileExtension: String
+    let fileSizeBytes: Int64
+    let sourceKind: String
+    let downloadedAt: Date
+
+    var formattedFileSize: String {
+        ByteCountFormatter.string(fromByteCount: fileSizeBytes, countStyle: .file)
+    }
+}
+
+enum DownloadState: Equatable {
+    case idle
+    case queued
+    case resolving
+    case downloading(progress: Double, receivedBytes: Int64, totalBytes: Int64?)
+    case failed(String)
+
+    var isActive: Bool {
+        switch self {
+        case .queued, .resolving, .downloading:
+            return true
+        case .idle, .failed:
+            return false
+        }
+    }
+
+    var progressFraction: Double? {
+        switch self {
+        case .downloading(let progress, _, let totalBytes):
+            guard let totalBytes, totalBytes > 0 else { return nil }
+            return progress
+        default:
+            return nil
+        }
+    }
+}
+
+struct GrabShortsRequest: Encodable, Sendable {
+    let url: String
+    let platform: String
+    let dt: String
+}
+
+struct GrabShortsMediaItem: Decodable, Sendable {
+    let url: String?
+    let `extension`: String?
+    let quality: String?
+    let label: String?
+    let contentLength: Int64?
+    let height: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case `extension`
+        case quality
+        case label
+        case contentLength
+        case height
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        `extension` = try container.decodeIfPresent(String.self, forKey: .extension)
+        quality = try container.decodeIfPresent(String.self, forKey: .quality)
+        label = try container.decodeIfPresent(String.self, forKey: .label)
+        height = try container.decodeIfPresent(Int.self, forKey: .height)
+        if let intVal = try? container.decodeIfPresent(Int64.self, forKey: .contentLength) {
+            contentLength = intVal
+        } else if let strVal = try? container.decodeIfPresent(String.self, forKey: .contentLength) {
+            contentLength = Int64(strVal)
+        } else if let doubleVal = try? container.decodeIfPresent(Double.self, forKey: .contentLength) {
+            contentLength = Int64(doubleVal)
+        } else {
+            contentLength = nil
+        }
+    }
+}
+
+struct GrabShortsData: Decodable, Sendable {
+    let title: String?
+    let author: String?
+    let duration: Double?
+    let thumbnail: String?
+    let source: String?
+    let originUrl: String?
+    let normals: [GrabShortsMediaItem]?
+    let audios: [GrabShortsMediaItem]?
+    let videos: [GrabShortsMediaItem]?
+
+    enum CodingKeys: String, CodingKey {
+        case title, author, duration, thumbnail, source, originUrl, normals, audios, videos
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        author = try container.decodeIfPresent(String.self, forKey: .author)
+        thumbnail = try container.decodeIfPresent(String.self, forKey: .thumbnail)
+        source = try container.decodeIfPresent(String.self, forKey: .source)
+        originUrl = try container.decodeIfPresent(String.self, forKey: .originUrl)
+        normals = try container.decodeIfPresent([GrabShortsMediaItem].self, forKey: .normals)
+        audios = try container.decodeIfPresent([GrabShortsMediaItem].self, forKey: .audios)
+        videos = try container.decodeIfPresent([GrabShortsMediaItem].self, forKey: .videos)
+        if let doubleDur = try? container.decodeIfPresent(Double.self, forKey: .duration) {
+            duration = doubleDur
+        } else if let strDur = try? container.decodeIfPresent(String.self, forKey: .duration) {
+            duration = Self.parseDurationString(strDur)
+        } else {
+            duration = nil
+        }
+    }
+
+    private static func parseDurationString(_ raw: String) -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let numeric = Double(trimmed) {
+            return numeric
+        }
+        let parts = trimmed.split(separator: ":").compactMap { Double($0) }
+        guard !parts.isEmpty else { return nil }
+        return parts.reduce(0) { ($0 * 60) + $1 }
+    }
+}
+
+struct GrabShortsResponse: Decodable, Sendable {
+    let code: String?
+    let codeMsg: String?
+    let data: GrabShortsData?
+    let downloadHeaders: [String: String]?
+}
+
+struct ResolvedDownloadStream: Sendable {
+    let url: URL
+    let fileExtension: String
+    let expectedSizeBytes: Int64
+    let sourceKind: String
+    let customHeaders: [String: String]
+    let title: String?
+    let author: String?
+    let thumbnailURL: String?
+    let durationSeconds: Int?
 }

@@ -39,8 +39,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nvirya.music
-        MARKETING_VERSION: "5.4.3"
-        CURRENT_PROJECT_VERSION: "57"
+        MARKETING_VERSION: "5.4.4"
+        CURRENT_PROJECT_VERSION: "60"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Nvirya Music
         INFOPLIST_KEY_NSCameraUsageDescription: "Scan QR codes to link your Nvirya Music account across devices."

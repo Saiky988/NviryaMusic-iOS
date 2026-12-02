@@ -9,6 +9,9 @@ struct TrackRowView: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @State private var exportItem: ExportItem?
 
     init(
         track: Track,
@@ -70,6 +73,8 @@ struct TrackRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                downloadStatusBadge
+
                 Menu {
                     Button {
                         player.playNext(track)
@@ -91,6 +96,10 @@ struct TrackRowView: View {
                             library.isFavorite(track) ? "Undo Favorite" : "Favorite",
                             systemImage: library.isFavorite(track) ? "star.slash" : "star"
                         )
+                    }
+
+                    TrackDownloadMenuItems(track: track) { url in
+                        exportItem = ExportItem(url: url)
                     }
 
                     if let albumId = track.albumId, let onGoToAlbum {
@@ -134,5 +143,21 @@ struct TrackRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .sheet(item: $exportItem) { item in
+            ShareSheet(activityItems: [item.url])
+        }
+    }
+
+    @ViewBuilder
+    private var downloadStatusBadge: some View {
+        let state = downloads.state(for: track.id)
+        if state.isActive {
+            ProgressView()
+                .controlSize(.mini)
+        } else if downloads.isDownloaded(track.id) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.caption)
+                .foregroundStyle(Brand.accent)
+        }
     }
 }

@@ -81,16 +81,18 @@ private final class AccountRouter: ObservableObject {
 struct AccountView: View {
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var audioFX: AudioFXManager
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var router = AccountRouter()
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
+    @State private var showAudioFXSheet: Bool = false
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.3"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "57"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.4"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "60"
         return "v\(short) (\(build))"
     }
 
@@ -130,6 +132,9 @@ struct AccountView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Brand.accent)
                 }
+            }
+            .sheet(isPresented: $showAudioFXSheet) {
+                AudioFXView()
             }
             .confirmationDialog(
                 "Sign Out of Nvirya Cloud?",
@@ -265,53 +270,77 @@ struct AccountView: View {
     @ViewBuilder
     private func signedInSections(user: NviryaUser) -> some View {
         Section {
-            HStack(spacing: 14) {
+            VStack(spacing: 14) {
                 PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
                     ZStack(alignment: .bottomTrailing) {
                         if let avatar = user.avatarURL, let url = URL(string: avatar) {
-                            ArtworkImageView(candidates: [url], size: 58, cornerRadius: 29)
+                            ArtworkImageView(candidates: [url], size: 80, cornerRadius: 40)
+                                .overlay(Circle().strokeBorder(Brand.accent.opacity(0.28), lineWidth: 2))
+                                .shadow(color: Color.black.opacity(0.14), radius: 10, y: 4)
                         } else {
                             Text(user.initials)
-                                .font(.title3.weight(.bold))
+                                .font(.title.weight(.bold))
                                 .foregroundStyle(Color.white)
-                                .frame(width: 58, height: 58)
-                                .background(Color(uiColor: .systemGray2), in: Circle())
+                                .frame(width: 80, height: 80)
+                                .background(
+                                    LinearGradient(
+                                        colors: [Brand.accent, Brand.accent.opacity(0.72)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    in: Circle()
+                                )
+                                .shadow(color: Brand.accent.opacity(0.28), radius: 10, y: 4)
                         }
 
                         Image(systemName: "camera.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.white)
-                            .frame(width: 22, height: 22)
+                            .frame(width: 26, height: 26)
                             .background(Brand.accent, in: Circle())
-                            .overlay(Circle().strokeBorder(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                            .overlay(Circle().strokeBorder(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 2))
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(spacing: 4) {
                     Text(user.displayName)
-                        .font(.headline)
+                        .font(.title2.bold())
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
+
                     Text("@\(user.username)")
-                        .font(.subheadline)
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
 
-                Spacer()
+                // Quick Library Stats Strip
+                HStack(spacing: 0) {
+                    profileStat(value: library.favorites.count, label: "Favorites")
+                    Divider().frame(height: 24)
+                    profileStat(value: library.playlists.count, label: "Playlists")
+                    Divider().frame(height: 24)
+                    profileStat(value: library.savedAlbums.count, label: "Albums")
+                }
+                .padding(.vertical, 10)
+                .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                 Button {
                     Haptics.light()
                     router.path.append(AccountRoute.editProfile)
                 } label: {
-                    Text("Edit")
+                    Label("Edit Profile & Password", systemImage: "pencil")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Brand.accent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(Brand.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 .buttonStyle(.borderless)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
         }
 
         if let err = account.errorMessage, !err.isEmpty {
@@ -446,8 +475,46 @@ struct AccountView: View {
 
     // MARK: - About Section
 
+    private func profileStat(value: Int, label: String) -> some View {
+        VStack(spacing: 2) {
+            Text("\(value)")
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(Color.primary)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private var aboutSection: some View {
-        Section("About") {
+        Group {
+            Section("Audio") {
+                Button {
+                    Haptics.light()
+                    showAudioFXSheet = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(Brand.accent)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sound & Effects")
+                                .foregroundStyle(Color.primary)
+                            Text(audioFX.hasActiveEffects ? "EQ / FX Active" : "10-Band EQ · Reverb · 8D Audio")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+
+            Section("About") {
             HStack {
                 Text("Version")
                     .foregroundStyle(Color.primary)
@@ -490,13 +557,14 @@ struct AccountView: View {
                 }
             }
 
-            HStack {
-                Text("Developer")
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                Text("Tuấn Khang (@Saiky988)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Text("Developer")
+                        .foregroundStyle(Color.primary)
+                    Spacer()
+                    Text("Tuấn Khang (@Saiky988)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }

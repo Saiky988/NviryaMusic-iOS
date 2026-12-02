@@ -219,14 +219,14 @@ actor InnerTubeService {
     // MARK: - Explore / Discover Feed
 
     func fetchExploreFeed() async throws -> ExploreFeedResult {
-        let payload: [String: Any] = [
+        let explorePayload: [String: Any] = [
             "context": makeContext(for: .webRemix, visitor: sharedVisitorData),
             "browseId": "FEmusic_explore"
         ]
         let root = try await postJSON(
             client: .webRemix,
             endpoint: "browse",
-            body: payload,
+            body: explorePayload,
             visitor: sharedVisitorData
         )
         captureVisitorData(from: root)
@@ -234,6 +234,19 @@ actor InnerTubeService {
         let quickNavs = extractExploreQuickNavs(from: root)
         var sections: [BrowseSection] = []
         collectBrowseSections(from: root, into: &sections)
+
+        // Enrich Discover concurrently with New Releases & Charts so the page is rich and complete
+        async let newReleases = try? fetchCategoryFeed(browseId: "FEmusic_new_releases")
+        async let charts = try? fetchCategoryFeed(browseId: "FEmusic_charts")
+        let extra = ((await newReleases) ?? []) + ((await charts) ?? [])
+
+        var seenTitles = Set(sections.map { $0.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+        for sec in extra {
+            let key = sec.title.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            if seenTitles.insert(key).inserted {
+                sections.append(sec)
+            }
+        }
 
         return ExploreFeedResult(
             quickNavs: quickNavs,
@@ -259,7 +272,28 @@ actor InnerTubeService {
 
         var sections: [BrowseSection] = []
         collectBrowseSections(from: root, into: &sections)
-        return sections.filter { !$0.items.isEmpty || !$0.moodCategories.isEmpty }
+        let filtered = sections.filter { !$0.items.isEmpty || !$0.moodCategories.isEmpty }
+        if filtered.count == 1, let only = filtered.first {
+            if only.layout == .fourRowSongs || only.layout == .rankedSongs {
+                return [BrowseSection(
+                    id: only.id,
+                    title: only.title == "Songs" ? "" : only.title,
+                    strapline: only.strapline,
+                    layout: .verticalList,
+                    items: only.items
+                )]
+            }
+            if only.layout == .carousel {
+                return [BrowseSection(
+                    id: only.id,
+                    title: "",
+                    strapline: only.strapline,
+                    layout: .verticalGrid,
+                    items: only.items
+                )]
+            }
+        }
+        return filtered
     }
 
     // MARK: - Album & Playlist Detail
@@ -899,15 +933,17 @@ actor InnerTubeService {
                 return
             }
             if let grid = dict["gridRenderer"] as? [String: Any],
-               let header = grid["header"] as? [String: Any],
-               let gridHeader = header["gridHeaderRenderer"] as? [String: Any],
-               let title = extractRunsText(gridHeader["title"]), !title.isEmpty,
                let rawItems = grid["items"] as? [[String: Any]] {
+                let gridHeader = (grid["header"] as? [String: Any])?["gridHeaderRenderer"] as? [String: Any]
+                let title = extractRunsText(gridHeader?["title"]) ?? ""
                 var items: [BrowseItem] = []
                 var moodCats: [MoodCategory] = []
                 for raw in rawItems {
                     if let twoRow = raw["musicTwoRowItemRenderer"] as? [String: Any],
                        let parsed = parseTwoRowItem(twoRow) {
+                        items.append(parsed)
+                    } else if let responsive = raw["musicResponsiveListItemRenderer"] as? [String: Any],
+                              let parsed = parseResponsiveBrowseItem(responsive) {
                         items.append(parsed)
                     } else if let navBtn = raw["musicNavigationButtonRenderer"] as? [String: Any],
                               let cat = parseMoodCategory(navBtn) {
@@ -915,17 +951,20 @@ actor InnerTubeService {
                     }
                 }
                 if !moodCats.isEmpty {
-                    sections.append(BrowseSection(
-                        id: "grid_\(sections.count)_\(title)",
-                        title: title,
-                        layout: .moodCategories,
-                        moodCategories: moodCats
-                    ))
+                    // Only treat as mood category grid if it has a header title (not the Explore top quickNavs)
+                    if !title.isEmpty {
+                        sections.append(BrowseSection(
+                            id: "grid_\(sections.count)_\(title)",
+                            title: title,
+                            layout: .moodCategories,
+                            moodCategories: moodCats
+                        ))
+                    }
                 } else if !items.isEmpty {
                     sections.append(BrowseSection(
-                        id: "grid_\(sections.count)_\(title)",
+                        id: "grid_\(sections.count)_\(title.isEmpty ? "all" : title)",
                         title: title,
-                        layout: .carousel,
+                        layout: .verticalGrid,
                         items: items
                     ))
                 }

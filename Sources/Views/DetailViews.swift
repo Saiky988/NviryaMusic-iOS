@@ -36,10 +36,15 @@ struct BrowseSectionView: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @State private var exportItem: ExportItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionHeader
+            if !section.title.isEmpty {
+                sectionHeader
+            }
 
             switch section.layout {
             case .featuredHero:
@@ -52,7 +57,14 @@ struct BrowseSectionView: View {
                 moodCategoriesGrid
             case .carousel:
                 standardCarousel
+            case .verticalGrid:
+                verticalGridSection
+            case .verticalList:
+                verticalListSection
             }
+        }
+        .sheet(item: $exportItem) { item in
+            ShareSheet(activityItems: [item.url])
         }
     }
 
@@ -341,11 +353,90 @@ struct BrowseSectionView: View {
                                     systemImage: library.isFavorite(track) ? "star.slash" : "star"
                                 )
                             }
+                            TrackDownloadMenuItems(track: track) { url in
+                                exportItem = ExportItem(url: url)
+                            }
                         }
                     }
                 }
             }
             .padding(.horizontal, 20)
+        }
+    }
+
+    // MARK: 2-Column Vertical Grid (Singles & EPs, Artist Albums, Playlists)
+
+    private var verticalGridSection: some View {
+        let tracks = section.tracks
+        let cols = [
+            GridItem(.flexible(), spacing: 14),
+            GridItem(.flexible(), spacing: 14)
+        ]
+
+        return LazyVGrid(columns: cols, spacing: 20) {
+            ForEach(section.items) { item in
+                Button {
+                    handleItemTap(item, allTracks: tracks)
+                } label: {
+                    VStack(alignment: item.isArtist ? .center : .leading, spacing: 6) {
+                        GeometryReader { geo in
+                            ArtworkImageView(
+                                candidates: item.artworkCandidates,
+                                size: geo.size.width,
+                                cornerRadius: item.isArtist ? geo.size.width * 0.5 : 11
+                            )
+                            .shadow(color: Color.black.opacity(0.10), radius: 6, y: 3)
+                        }
+                        .aspectRatio(1, contentMode: .fit)
+
+                        Text(item.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+
+                        if !item.subtitle.isEmpty {
+                            Text(item.subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: item.isArtist ? .center : .leading)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    // MARK: Full Vertical Track List (Live Performances, Charts, Single-Shelf Categories)
+
+    private var verticalListSection: some View {
+        let tracks = section.tracks
+        return LazyVStack(spacing: 0) {
+            ForEach(Array(section.items.enumerated()), id: \.element.id) { idx, item in
+                if let track = item.track {
+                    TrackRowView(
+                        track: track,
+                        rank: item.rank ?? track.rank,
+                        onTap: {
+                            player.play(track: track, inQueue: tracks)
+                        },
+                        onGoToAlbum: { bid, title, thumb in
+                            onNavigate(.album(browseId: bid, title: title, thumbnailURL: thumb))
+                        },
+                        onGoToArtist: { bid, name, thumb in
+                            onNavigate(.artist(browseId: bid, name: name, thumbnailURL: thumb))
+                        }
+                    )
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+
+                    if idx < section.items.count - 1 {
+                        Divider().padding(.leading, 80)
+                    }
+                }
+            }
         }
     }
 
@@ -382,6 +473,7 @@ struct AlbumDetailView: View {
 
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
 
     @State private var detail: AlbumDetail?
     @State private var isLoading: Bool = true
@@ -453,7 +545,19 @@ struct AlbumDetailView: View {
         .background(Color(uiColor: .systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if let tracks = detail?.tracks, !tracks.isEmpty {
+                    let allDownloaded = tracks.allSatisfy { downloads.isDownloaded($0.id) }
+                    Button {
+                        downloads.downloadAll(tracks: tracks)
+                    } label: {
+                        Image(systemName: allDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle")
+                            .font(.title3)
+                            .foregroundStyle(Brand.accent)
+                    }
+                    .disabled(allDownloaded)
+                }
+
                 Button {
                     Haptics.medium()
                     let saved = SavedAlbum(
@@ -567,7 +671,7 @@ struct AlbumDetailView: View {
     }
 }
 
-// MARK: - Artist Detail View
+// MARK: - Artist Detail View (Apple Music Editorial Profile)
 
 struct ArtistDetailView: View {
     let browseId: String
@@ -578,12 +682,17 @@ struct ArtistDetailView: View {
     @State private var detail: ArtistDetail?
     @State private var isLoading: Bool = true
     @State private var showAllTopSongs: Bool = false
+    @State private var expandAbout: Bool = false
     @State private var errorText: String?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 26) {
                 heroBanner
+
+                if let songs = detail?.topSongs, !songs.isEmpty {
+                    actionPills(songs: songs)
+                }
 
                 if isLoading {
                     ProgressView()
@@ -611,20 +720,38 @@ struct ArtistDetailView: View {
                     }
 
                     if let desc = detail.description, !desc.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("About")
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("About \(detail.name)")
                                 .font(.title2.bold())
-                            Text(desc)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(6)
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(desc)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(expandAbout ? nil : 4)
+
+                                Button(expandAbout ? "Show Less" : "Read More") {
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        expandAbout.toggle()
+                                    }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Brand.accent)
+                            }
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            )
                         }
                         .padding(.horizontal, 20)
                     }
                 }
             }
-            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+            .padding(.bottom, player.currentTrack != nil ? 96 : 32)
         }
+        .ignoresSafeArea(edges: .top)
         .background(Color(uiColor: .systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -639,29 +766,34 @@ struct ArtistDetailView: View {
 
         return ZStack(alignment: .bottomLeading) {
             GeometryReader { geo in
-                ArtworkImageView(candidates: candidates, size: max(geo.size.width, 320), cornerRadius: 0)
-                    .frame(width: geo.size.width, height: 270)
+                ArtworkImageView(candidates: candidates, size: max(geo.size.width, 360), cornerRadius: 0)
+                    .frame(width: geo.size.width, height: 320)
                     .clipped()
             }
-            .frame(height: 270)
+            .frame(height: 320)
 
             LinearGradient(
-                colors: [Color.clear, Color.black.opacity(0.35), Color.black.opacity(0.82)],
+                stops: [
+                    .init(color: Color.black.opacity(0.28), location: 0.0),
+                    .init(color: Color.clear, location: 0.30),
+                    .init(color: Color.black.opacity(0.45), location: 0.68),
+                    .init(color: Color.black.opacity(0.86), location: 1.0)
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(height: 270)
+            .frame(height: 320)
 
-            HStack(alignment: .bottom) {
+            HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(displayName)
-                        .font(.largeTitle.bold())
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Color.white)
                         .lineLimit(2)
 
                     if let subs = detail?.subscribers, !subs.isEmpty {
                         Text(subs)
-                            .font(.subheadline)
+                            .font(.subheadline.weight(.medium))
                             .foregroundStyle(Color.white.opacity(0.78))
                     }
                 }
@@ -675,16 +807,58 @@ struct ArtistDetailView: View {
                         Image(systemName: "play.fill")
                             .font(.title3.weight(.bold))
                             .foregroundStyle(Color.white)
-                            .frame(width: 48, height: 48)
+                            .frame(width: 50, height: 50)
                             .background(Brand.accent, in: Circle())
-                            .shadow(color: Brand.accent.opacity(0.4), radius: 8, y: 4)
+                            .shadow(color: Brand.accent.opacity(0.45), radius: 10, y: 4)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 18)
         }
-        .frame(height: 270)
+        .frame(height: 320)
+    }
+
+    private func actionPills(songs: [Track]) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                if let first = songs.first {
+                    player.play(track: first, inQueue: songs)
+                }
+            } label: {
+                Label("Play", systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.accent)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        Color(uiColor: .secondarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                let shuffled = songs.shuffled()
+                if let pick = shuffled.first {
+                    player.play(track: pick, inQueue: shuffled)
+                }
+            } label: {
+                Label("Shuffle", systemImage: "shuffle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.accent)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        Color(uiColor: .secondarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, -8)
     }
 
     private func topSongsSection(_ songs: [Track]) -> some View {
@@ -700,7 +874,7 @@ struct ArtistDetailView: View {
                             showAllTopSongs.toggle()
                         }
                     }
-                    .font(.subheadline.weight(.medium))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Brand.accent)
                 }
             }
@@ -708,14 +882,14 @@ struct ArtistDetailView: View {
 
             LazyVStack(spacing: 0) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { idx, track in
-                    TrackRowView(track: track) {
+                    TrackRowView(track: track, rank: idx + 1) {
                         player.play(track: track, inQueue: songs)
                     }
                     .padding(.horizontal, 20)
                     .padding(.vertical, 7)
 
                     if idx < visible.count - 1 {
-                        Divider().padding(.leading, 80)
+                        Divider().padding(.leading, 86)
                     }
                 }
             }

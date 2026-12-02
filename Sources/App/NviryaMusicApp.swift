@@ -14,14 +14,20 @@ final class NviryaAppDelegate: NSObject, UIApplicationDelegate {
 struct NviryaMusicApp: App {
     @UIApplicationDelegateAdaptor(NviryaAppDelegate.self) private var appDelegate
     @StateObject private var library: LibraryStore
+    @StateObject private var downloads: DownloadManager
+    @StateObject private var audioFX: AudioFXManager
     @StateObject private var player: AudioPlayerManager
     @StateObject private var account: AccountManager
     @StateObject private var keyboard = KeyboardObserver()
 
     init() {
         let store = LibraryStore()
+        let downloadStore = DownloadManager()
+        let fxStore = AudioFXManager()
         _library = StateObject(wrappedValue: store)
-        _player = StateObject(wrappedValue: AudioPlayerManager(library: store))
+        _downloads = StateObject(wrappedValue: downloadStore)
+        _audioFX = StateObject(wrappedValue: fxStore)
+        _player = StateObject(wrappedValue: AudioPlayerManager(library: store, downloads: downloadStore, audioFX: fxStore))
         _account = StateObject(wrappedValue: AccountManager(library: store))
         Self.configureNativeGlassBars()
     }
@@ -30,6 +36,8 @@ struct NviryaMusicApp: App {
         WindowGroup {
             MainTabView()
                 .environmentObject(library)
+                .environmentObject(downloads)
+                .environmentObject(audioFX)
                 .environmentObject(player)
                 .environmentObject(account)
                 .environmentObject(keyboard)

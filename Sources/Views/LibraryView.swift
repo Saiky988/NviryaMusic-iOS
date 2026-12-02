@@ -4,11 +4,13 @@ import SwiftUI
 struct LibraryView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
 
     @State private var showNewPlaylistAlert: Bool = false
     @State private var newPlaylistName: String = ""
     @State private var showAccountSheet: Bool = false
     @State private var showInlineNavTitle: Bool = false
+    @State private var exportItem: ExportItem?
 
     private let gridColumns = [
         GridItem(.flexible(), spacing: 16),
@@ -95,6 +97,19 @@ struct LibraryView: View {
                             TrackCollectionView(title: "Recently Played", kind: .recentlyPlayed)
                         } label: {
                             categoryRow(title: "Recently Played", icon: "clock")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().padding(.leading, 56)
+
+                        NavigationLink {
+                            DownloadedTracksView()
+                        } label: {
+                            categoryRow(
+                                title: "Downloaded",
+                                icon: "arrow.down.circle",
+                                trailingText: downloads.downloadedTracks.isEmpty ? nil : "\(downloads.downloadedTracks.count)"
+                            )
                         }
                         .buttonStyle(.plain)
 
@@ -197,6 +212,10 @@ struct LibraryView: View {
                                         }
                                     }
 
+                                    TrackDownloadMenuItems(track: track) { url in
+                                        exportItem = ExportItem(url: url)
+                                    }
+
                                     Button(role: .destructive) {
                                         Haptics.light()
                                         library.removeFromRecentlyPlayed(track)
@@ -220,6 +239,9 @@ struct LibraryView: View {
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
             }
+            .sheet(item: $exportItem) { item in
+                ShareSheet(activityItems: [item.url])
+            }
             .alert("New Playlist", isPresented: $showNewPlaylistAlert) {
                 TextField("Playlist name", text: $newPlaylistName)
                 Button("Create") {
@@ -231,7 +253,7 @@ struct LibraryView: View {
         }
     }
 
-    private func categoryRow(title: String, icon: String) -> some View {
+    private func categoryRow(title: String, icon: String, trailingText: String? = nil) -> some View {
         HStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.title3)
@@ -243,6 +265,12 @@ struct LibraryView: View {
                 .foregroundStyle(Color.primary)
 
             Spacer()
+
+            if let trailingText {
+                Text(trailingText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
 
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
@@ -653,11 +681,13 @@ struct PlaylistDetailView: View {
 
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var showRenameAlert: Bool = false
     @State private var renameText: String = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var exportItem: ExportItem?
 
     private var playlist: Playlist? {
         library.playlists.first { $0.id == playlistId }
@@ -714,6 +744,9 @@ struct PlaylistDetailView: View {
                                                 systemImage: library.isFavorite(track) ? "star.slash" : "star"
                                             )
                                         }
+                                        TrackDownloadMenuItems(track: track) { url in
+                                            exportItem = ExportItem(url: url)
+                                        }
                                         Button(role: .destructive) {
                                             Haptics.light()
                                             library.removeTrack(trackId: track.id, fromPlaylist: playlist.id)
@@ -736,6 +769,19 @@ struct PlaylistDetailView: View {
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Menu {
+                            if !playlist.tracks.isEmpty {
+                                let allDownloaded = playlist.tracks.allSatisfy { downloads.isDownloaded($0.id) }
+                                Button {
+                                    downloads.downloadAll(tracks: playlist.tracks)
+                                } label: {
+                                    Label(
+                                        allDownloaded ? "All Songs Downloaded" : "Download Playlist",
+                                        systemImage: allDownloaded ? "arrow.down.circle.fill" : "arrow.down.circle"
+                                    )
+                                }
+                                .disabled(allDownloaded)
+                            }
+
                             Button {
                                 renameText = playlist.name
                                 showRenameAlert = true
@@ -784,6 +830,9 @@ struct PlaylistDetailView: View {
                         }
                         selectedPhotoItem = nil
                     }
+                }
+                .sheet(item: $exportItem) { item in
+                    ShareSheet(activityItems: [item.url])
                 }
             } else {
                 Text("Playlist removed")
@@ -863,6 +912,131 @@ struct PlaylistDetailView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 4)
             }
+        }
+    }
+}
+
+// MARK: - Downloaded Offline Tracks View
+
+private struct DownloadedTracksView: View {
+    @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var downloads: DownloadManager
+
+    @State private var showClearConfirm: Bool = false
+
+    private var tracks: [Track] {
+        downloads.downloadedTracks.map(\.track)
+    }
+
+    var body: some View {
+        Group {
+            if downloads.downloadedTracks.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 38, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No Downloaded Songs")
+                        .font(.headline)
+                    Text("Tap ... on any song and choose Download to save it for offline listening.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 36)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List {
+                    Section {
+                        HStack(spacing: 12) {
+                            Button {
+                                if let first = tracks.first {
+                                    player.play(track: first, inQueue: tracks)
+                                }
+                            } label: {
+                                Label("Play", systemImage: "play.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Brand.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(
+                                        Color(uiColor: .secondarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                let shuffled = tracks.shuffled()
+                                if let pick = shuffled.first {
+                                    player.play(track: pick, inQueue: shuffled)
+                                }
+                            } label: {
+                                Label("Shuffle", systemImage: "shuffle")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Brand.accent)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .background(
+                                        Color(uiColor: .secondarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 4)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+                        .listRowSeparator(.hidden)
+                    } header: {
+                        Text("\(downloads.downloadedTracks.count) \(downloads.downloadedTracks.count == 1 ? "song" : "songs") · \(downloads.formattedTotalStorage)")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(downloads.downloadedTracks) { item in
+                        TrackRowView(track: item.track) {
+                            player.play(track: item.track, inQueue: tracks)
+                        }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 16))
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                Haptics.light()
+                                downloads.removeDownload(trackId: item.id)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
+                    }
+
+                    if player.currentTrack != nil {
+                        Color.clear
+                            .frame(height: 80)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle("Downloaded")
+        .toolbar {
+            if !downloads.downloadedTracks.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Clear") {
+                        showClearConfirm = true
+                    }
+                    .foregroundStyle(.red)
+                }
+            }
+        }
+        .alert("Remove All Downloads?", isPresented: $showClearConfirm) {
+            Button("Remove All", role: .destructive) {
+                Haptics.medium()
+                downloads.removeAllDownloads()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes all downloaded audio files (\(downloads.formattedTotalStorage)) from this device.")
         }
     }
 }

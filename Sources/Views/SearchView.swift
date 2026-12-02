@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadManager
 
     @State private var query: String = ""
     @State private var scope: SearchScope = .catalog
@@ -506,8 +507,18 @@ struct SearchView: View {
     // MARK: - Local Library Search Results
 
     private var librarySearchResults: some View {
-        let localTracks = library.searchLocalTracks(query: query)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let baseLocal = library.searchLocalTracks(query: query)
+        let seenIds = Set(baseLocal.map(\.id))
+        let downloadedMatches = downloads.downloadedTracks
+            .map(\.track)
+            .filter { !seenIds.contains($0.id) }
+            .filter {
+                $0.title.lowercased().contains(q)
+                    || $0.artist.lowercased().contains(q)
+                    || ($0.album?.lowercased().contains(q) ?? false)
+            }
+        let localTracks = baseLocal + downloadedMatches
         let matchedAlbums = library.savedAlbums.filter {
             $0.title.lowercased().contains(q) || $0.artist.lowercased().contains(q)
         }
