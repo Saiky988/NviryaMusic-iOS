@@ -203,7 +203,7 @@ struct BrowseSectionView: View {
                                 } label: {
                                     HStack(spacing: 12) {
                                         if let rank = item.rank {
-                                            Text(rank)
+                                            Text("\(rank)")
                                                 .font(.subheadline.weight(.bold).monospacedDigit())
                                                 .foregroundStyle(Brand.accent)
                                                 .frame(width: 24, alignment: .center)

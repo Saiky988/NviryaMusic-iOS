@@ -108,7 +108,7 @@ struct AudioFXView: View {
     // MARK: - 2. Vibe & Tempo
 
     private var vibeModeSection: some View {
-        Section("Vibe & Tempo") {
+        Section {
             Picker("Vibe Mode", selection: Binding(
                 get: { audioFX.vibeMode },
                 set: { newMode in
@@ -124,6 +124,8 @@ struct AudioFXView: View {
             }
             .pickerStyle(.segmented)
             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
+        } header: {
+            Text("Vibe & Tempo")
         } footer: {
             switch audioFX.vibeMode {
             case .normal:
@@ -382,7 +384,7 @@ struct AudioFXView: View {
     // MARK: - 6. 8D Spatial Audio with Live Orbit Radar Preview
 
     private var spatial8DSection: some View {
-        Section("8D Spatial Audio") {
+        Section {
             Toggle(isOn: Binding(
                 get: { audioFX.spatial8DEnabled },
                 set: { newVal in
@@ -427,6 +429,8 @@ struct AudioFXView: View {
             }
             .disabled(!audioFX.spatial8DEnabled)
             .opacity(audioFX.spatial8DEnabled ? 1.0 : 0.45)
+        } header: {
+            Text("8D Spatial Audio")
         } footer: {
             Text("Best experienced with headphones or AirPods.")
         }
