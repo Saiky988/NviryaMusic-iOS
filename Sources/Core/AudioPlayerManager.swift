@@ -44,6 +44,9 @@ final class AudioPlayerManager: ObservableObject {
     @Published private(set) var audioCodecShortLabel: String?
     @Published var isShowingNowPlaying: Bool = false
 
+    var onTrackStarted: ((Track) -> Void)?
+    var externalLyricsOffsetProvider: ((String?) -> TimeInterval)?
+
     let progress = PlaybackProgressStore()
     let lyricState = PlaybackActiveLineStore()
     let beatPulse = BeatPulseStore()
@@ -426,8 +429,13 @@ final class AudioPlayerManager: ObservableObject {
             expectedTrackDuration = initialDur
             hasRetriedExpiredStream = false
             cachedArtworkImage = nil
-            lyricState.lyricsOffset = library.lyricsOffset(for: track.id)
+            if let extOffset = externalLyricsOffsetProvider?(track.id) {
+                lyricState.lyricsOffset = extOffset
+            } else {
+                lyricState.lyricsOffset = library.lyricsOffset(for: track.id)
+            }
             library.recordPlay(track)
+            onTrackStarted?(track)
             if let knownDuration = track.durationSeconds, knownDuration > 0 {
                 loadLyrics(for: track, resolvedDuration: knownDuration)
             } else {
@@ -646,6 +654,12 @@ final class AudioPlayerManager: ObservableObject {
         let next = min(max(((lyricState.lyricsOffset + delta) * 4.0).rounded() / 4.0, -15.0), 15.0)
         lyricState.lyricsOffset = next
         library.setLyricsOffset(next, for: track.id)
+        updateActiveLyric(for: progress.currentTime)
+    }
+
+    func syncExternalLyricsOffset(_ offset: TimeInterval) {
+        let clamped = min(max(offset, -15.0), 15.0)
+        lyricState.lyricsOffset = clamped
         updateActiveLyric(for: progress.currentTime)
     }
 

@@ -82,17 +82,21 @@ struct AccountView: View {
     @EnvironmentObject private var account: AccountManager
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var audioFX: AudioFXManager
+    @EnvironmentObject private var theme: PlayerThemeStore
+    @EnvironmentObject private var stats: ListeningStatsStore
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var router = AccountRouter()
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
     @State private var showAudioFXSheet: Bool = false
+    @State private var showPlayerStudioSheet: Bool = false
+    @State private var showRecapSheet: Bool = false
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.5"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "62"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.6"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "63"
         return "v\(short) (\(build))"
     }
 
@@ -139,6 +143,12 @@ struct AccountView: View {
             }
             .sheet(isPresented: $showAudioFXSheet) {
                 AudioFXView()
+            }
+            .sheet(isPresented: $showPlayerStudioSheet) {
+                PlayerStudioView()
+            }
+            .sheet(isPresented: $showRecapSheet) {
+                RecapStatsView()
             }
             .confirmationDialog(
                 "Sign Out of Nvirya Cloud?",
@@ -371,7 +381,61 @@ struct AccountView: View {
     }
 
     private var audioFXSection: some View {
-        Section("Audio") {
+        Section("Player & Audio") {
+            Button {
+                Haptics.light()
+                showPlayerStudioSheet = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Brand.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Player Studio")
+                            .font(.body)
+                            .foregroundStyle(Color.primary)
+                        Text("\(theme.playerStyle.title) · \(theme.coverMode.title) · \(theme.seekBarStyle.title)")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                Haptics.light()
+                showRecapSheet = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Brand.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Listening Recap")
+                            .font(.body)
+                            .foregroundStyle(Color.primary)
+                        Text("Listener ID · Top Tracks · Listening Streak")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
             Button {
                 Haptics.light()
                 showAudioFXSheet = true

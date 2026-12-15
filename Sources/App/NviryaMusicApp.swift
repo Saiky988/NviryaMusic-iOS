@@ -18,17 +18,44 @@ struct NviryaMusicApp: App {
     @StateObject private var audioFX: AudioFXManager
     @StateObject private var player: AudioPlayerManager
     @StateObject private var account: AccountManager
+    @StateObject private var theme: PlayerThemeStore
+    @StateObject private var stats: ListeningStatsStore
     @StateObject private var keyboard = KeyboardObserver()
 
     init() {
         let store = LibraryStore()
         let downloadStore = DownloadManager()
         let fxStore = AudioFXManager()
+        let playerStore = AudioPlayerManager(library: store, downloads: downloadStore, audioFX: fxStore)
+        let accountStore = AccountManager(library: store)
+        let themeStore = PlayerThemeStore()
+        let statsStore = ListeningStatsStore()
+
+        playerStore.onTrackStarted = { [weak statsStore] track in
+            statsStore?.recordPlay(track: track)
+        }
+        playerStore.externalLyricsOffsetProvider = { [weak themeStore] trackId in
+            themeStore?.lyricsOffset(for: trackId) ?? 0
+        }
+        statsStore.onScrobble = { [weak accountStore] record in
+            Task {
+                await accountStore?.scrobbleListeningEvent(record)
+            }
+        }
+        themeStore.onPreferencesChanged = { [weak accountStore, weak themeStore, weak playerStore] in
+            guard let themeStore else { return }
+            let currentId = playerStore?.currentTrack?.id
+            playerStore?.syncExternalLyricsOffset(themeStore.lyricsOffset(for: currentId))
+            accountStore?.scheduleDebouncedPreferencesSync(themeStore.exportSyncPayload())
+        }
+
         _library = StateObject(wrappedValue: store)
         _downloads = StateObject(wrappedValue: downloadStore)
         _audioFX = StateObject(wrappedValue: fxStore)
-        _player = StateObject(wrappedValue: AudioPlayerManager(library: store, downloads: downloadStore, audioFX: fxStore))
-        _account = StateObject(wrappedValue: AccountManager(library: store))
+        _player = StateObject(wrappedValue: playerStore)
+        _account = StateObject(wrappedValue: accountStore)
+        _theme = StateObject(wrappedValue: themeStore)
+        _stats = StateObject(wrappedValue: statsStore)
         Self.configureNativeGlassBars()
     }
 
@@ -40,8 +67,15 @@ struct NviryaMusicApp: App {
                 .environmentObject(audioFX)
                 .environmentObject(player)
                 .environmentObject(account)
+                .environmentObject(theme)
+                .environmentObject(stats)
                 .environmentObject(keyboard)
                 .tint(Brand.accent)
+                .task {
+                    if account.isSignedIn, let remote = await account.pullPreferences() {
+                        theme.applySyncedPreferences(remote)
+                    }
+                }
         }
     }
 

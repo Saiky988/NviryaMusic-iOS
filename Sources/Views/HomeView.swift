@@ -3,6 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var theme: PlayerThemeStore
 
     @State private var chips: [MoodChip] = []
     @State private var selectedChipId: String?
@@ -44,6 +45,10 @@ struct HomeView: View {
 
                     if !chips.isEmpty {
                         moodChipsBar
+                    }
+
+                    if !theme.speedDialTracks.isEmpty && selectedChipId == nil {
+                        speedDialSection
                     }
 
                     if !library.recentlyPlayed.isEmpty && selectedChipId == nil {
@@ -153,6 +158,62 @@ struct HomeView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private var speedDialSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Speed Dial", systemImage: "pin.fill")
+                    .font(.title3.bold())
+                    .foregroundStyle(Color.primary)
+                Spacer()
+                Text("\(theme.speedDialTracks.count)/9")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Color.secondary)
+            }
+            .padding(.horizontal, 20)
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10),
+                    GridItem(.flexible(), spacing: 10)
+                ],
+                spacing: 10
+            ) {
+                ForEach(theme.speedDialTracks) { track in
+                    Button {
+                        Haptics.light()
+                        player.play(track: track, inQueue: theme.speedDialTracks)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ArtworkImageView(
+                                candidates: track.highResArtworkCandidates,
+                                cornerRadius: 10
+                            )
+                            .aspectRatio(1, contentMode: .fit)
+                            Text(track.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.primary)
+                                .lineLimit(1)
+                            Text(track.artist)
+                                .font(.caption2)
+                                .foregroundStyle(Color.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            theme.toggleSpeedDial(track)
+                        } label: {
+                            Label("Unpin from Speed Dial", systemImage: "pin.slash")
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 20)

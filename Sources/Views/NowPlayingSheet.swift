@@ -21,6 +21,7 @@ struct NowPlayingOverlayHost: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var keyboard: KeyboardObserver
     @EnvironmentObject private var audioFX: AudioFXManager
+    @EnvironmentObject private var theme: PlayerThemeStore
 
     private var hideWhenCollapsed: Bool {
         keyboard.isVisible && !player.isShowingNowPlaying
@@ -43,6 +44,8 @@ struct NowPlayingOverlayHost: View {
     @State private var starPopScale: CGFloat = 1.0
     @State private var showLyricsSyncPill: Bool = false
     @State private var showAudioFXSheet: Bool = false
+    @State private var showPlayerStudioSheet: Bool = false
+    @State private var showLyricsShareSheet: Bool = false
     @State private var exportItem: ExportItem?
 
     /// Tracks active drag via @GestureState so even if iOS cancels a drag mid-gesture,
@@ -97,13 +100,15 @@ struct NowPlayingOverlayHost: View {
             let cardCorner: CGFloat = isOpen ? (dismissDragOffset > 2 ? 38 : 0) : 16
 
             // Single-entity artwork frame INSIDE the morphing card's local coordinate space
-            let isFullBleedActive = isOpen && panelMode == .artwork && artworkStyle == .fullBleed
+            let usesCustomPlayerTheme = isOpen && theme.playerStyle != .flagship
+            let usesVinylCover = isOpen && theme.playerStyle == .flagship && panelMode == .artwork && (theme.coverMode == .vinylDisc || theme.coverMode == .turntable)
+            let isFullBleedActive = isOpen && theme.playerStyle == .flagship && panelMode == .artwork && theme.coverMode == .fullBleed
             let artTarget: (rect: CGRect, corner: CGFloat) = {
                 if !isOpen {
                     return (CGRect(x: 12, y: (miniH - 40) * 0.5, width: 40, height: 40), 8)
                 }
                 if panelMode == .artwork {
-                    if artworkStyle == .fullBleed {
+                    if theme.coverMode == .fullBleed {
                         let heroH = H * 0.62
                         let rect = CGRect(
                             x: horizontalSwipeOffset * 0.35,
@@ -145,27 +150,25 @@ struct NowPlayingOverlayHost: View {
                                 )
                         }
 
-                        AmbientBackdropView(
-                            ambientImage: ambientImage,
-                            beatPulse: player.beatPulse,
-                            pulseEnabled: isOpen && beatPulseEnabled && !reduceMotion && player.isPlaying
-                        )
-                        .opacity(isOpen ? 1 : 0)
+                        flagshipBackdrop(isOpen: isOpen)
+                            .opacity(isOpen && !usesCustomPlayerTheme ? 1 : 0)
                     }
                     .frame(width: cardRect.width, height: cardRect.height)
 
-                    // Single Artwork Entity inside the morphing card (smooth continuous corner rounding & feather)
-                    SingleHeroArtworkEntity(
-                        candidates: artworkCandidates,
-                        width: max(1, artTarget.rect.width),
-                        height: max(1, artTarget.rect.height),
-                        cornerRadius: artTarget.corner,
-                        featherAmount: isFullBleedActive ? 1.0 : 0.0,
-                        isPlaying: player.isPlaying,
-                        isOpen: isOpen
-                    )
-                    .position(x: artTarget.rect.midX, y: artTarget.rect.midY)
-                    .allowsHitTesting(false)
+                    // Single Artwork Entity inside the morphing card (hidden for Vinyl/Turntable/iPod/Bedside)
+                    if !usesCustomPlayerTheme && !usesVinylCover {
+                        SingleHeroArtworkEntity(
+                            candidates: artworkCandidates,
+                            width: max(1, artTarget.rect.width),
+                            height: max(1, artTarget.rect.height),
+                            cornerRadius: artTarget.corner,
+                            featherAmount: isFullBleedActive ? 1.0 : 0.0,
+                            isPlaying: player.isPlaying,
+                            isOpen: isOpen
+                        )
+                        .position(x: artTarget.rect.midX, y: artTarget.rect.midY)
+                        .allowsHitTesting(false)
+                    }
 
                     // Collapsed MiniPlayer Row (clean instant hide while expanding/collapsing so text never ghosts over artwork)
                     if let track = player.currentTrack, !isOpen {
@@ -174,11 +177,10 @@ struct NowPlayingOverlayHost: View {
                             .transition(.opacity.animation(.easeOut(duration: 0.14)))
                     }
 
-                    // Expanded NowPlaying Foreground Controls (interactive only while open)
+                    // Expanded NowPlaying Foreground Controls (switches cleanly across Flagship / iPod Classic / Bedside Clock)
                     if isOpen {
-                        expandedForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
+                        expandedThemeHost(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
                             .frame(width: W, height: H)
-                            .environment(\.colorScheme, .dark)
                             .transition(.opacity)
                     }
                 }
@@ -263,6 +265,14 @@ struct NowPlayingOverlayHost: View {
         }
         .sheet(isPresented: $showAudioFXSheet) {
             AudioFXView()
+        }
+        .sheet(isPresented: $showPlayerStudioSheet) {
+            PlayerStudioView()
+        }
+        .sheet(isPresented: $showLyricsShareSheet) {
+            if let track = player.currentTrack, let lyrics = player.lyrics, !lyrics.lines.isEmpty {
+                LyricsShareCardView(track: track, lines: lyrics.lines)
+            }
         }
         .onDisappear {
             cancelLyricsAutoHide()
@@ -457,21 +467,9 @@ struct NowPlayingOverlayHost: View {
                             .padding(.bottom, 8)
                     }
 
-                    AppleMusicScrubber(
-                        progress: player.progress,
-                        onBeginScrub: {
-                            player.beginScrubbing()
-                            cancelLyricsAutoHide()
-                        },
-                        onEndScrub: { time in
-                            player.endScrubbing(at: time)
-                            if panelMode == .lyrics {
-                                scheduleLyricsControlsAutoHide()
-                            }
-                        }
-                    )
-                    .padding(.horizontal, 26)
-                    .padding(.top, 6)
+                    playerScrubberView
+                        .padding(.horizontal, 26)
+                        .padding(.top, 6)
 
 
 
@@ -521,9 +519,104 @@ struct NowPlayingOverlayHost: View {
 
     // MARK: - Artwork Area Metadata Spacer
 
+    @ViewBuilder
+    private func flagshipBackdrop(isOpen: Bool) -> some View {
+        switch theme.backgroundMode {
+        case .ambientBlur:
+            AmbientBackdropView(
+                ambientImage: ambientImage,
+                beatPulse: player.beatPulse,
+                pulseEnabled: isOpen && beatPulseEnabled && !reduceMotion && player.isPlaying
+            )
+        case .coverTint:
+            ZStack {
+                AmbientBackdropView(
+                    ambientImage: ambientImage,
+                    beatPulse: player.beatPulse,
+                    pulseEnabled: false
+                )
+                LinearGradient(
+                    colors: [Color.black.opacity(0.28), Color.black.opacity(0.68)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        case .graphite:
+            Color(red: 0.10, green: 0.11, blue: 0.13)
+        case .oledBlack:
+            Color.black
+        }
+    }
+
+    @ViewBuilder
+    private func expandedThemeHost(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        switch theme.playerStyle {
+        case .flagship:
+            expandedForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
+                .environment(\.colorScheme, .dark)
+        case .ipod:
+            IpodClassicPlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenFX: { showAudioFXSheet = true }
+            )
+        case .bedside:
+            BedsideClockPlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
+        }
+    }
+
+    @ViewBuilder
+    private var playerScrubberView: some View {
+        if theme.seekBarStyle == .classic {
+            AppleMusicScrubber(
+                progress: player.progress,
+                onBeginScrub: {
+                    player.beginScrubbing()
+                    cancelLyricsAutoHide()
+                },
+                onEndScrub: { time in
+                    player.endScrubbing(at: time)
+                    if panelMode == .lyrics {
+                        scheduleLyricsControlsAutoHide()
+                    }
+                }
+            )
+        } else {
+            WavySeekBarView(
+                progress: player.progress,
+                style: theme.seekBarStyle,
+                isPlaying: player.isPlaying,
+                onSeek: { time in
+                    player.seek(to: time)
+                    if panelMode == .lyrics {
+                        scheduleLyricsControlsAutoHide()
+                    }
+                }
+            )
+        }
+    }
+
     private var artworkMetadataSpacer: some View {
         VStack(spacing: 0) {
-            Spacer(minLength: 20)
+            if theme.coverMode == .vinylDisc || theme.coverMode == .turntable {
+                Spacer(minLength: 12)
+                TurntableVinylView(
+                    candidates: artworkCandidates,
+                    size: 272,
+                    isPlaying: player.isPlaying,
+                    showTonearm: theme.coverMode == .turntable
+                )
+                .offset(x: horizontalSwipeOffset * 0.4)
+                Spacer(minLength: 16)
+            } else {
+                Spacer(minLength: 20)
+            }
             trackTitleRow
                 .padding(.horizontal, 26)
                 .padding(.bottom, 10)
@@ -741,24 +834,52 @@ struct NowPlayingOverlayHost: View {
                 .buttonStyle(PressScaleButtonStyle())
 
                 Menu {
+                    Button {
+                        Haptics.selection()
+                        showPlayerStudioSheet = true
+                    } label: {
+                        Label("Player Studio (Themes · Vinyl · iPod)", systemImage: "paintpalette")
+                    }
+
+                    if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
+                        Button {
+                            Haptics.selection()
+                            showLyricsShareSheet = true
+                        } label: {
+                            Label("Share Lyrics Card", systemImage: "quote.opening")
+                        }
+                    }
+
+                    Button {
+                        Haptics.selection()
+                        theme.toggleSpeedDial(track)
+                    } label: {
+                        Label(
+                            theme.isPinnedToSpeedDial(track) ? "Unpin from Speed Dial" : "Pin to Speed Dial",
+                            systemImage: theme.isPinnedToSpeedDial(track) ? "pin.slash" : "pin"
+                        )
+                    }
+
+                    Divider()
+
                     Menu {
-                        ForEach(ArtworkDisplayStyle.allCases) { style in
+                        ForEach(PlayerCoverMode.allCases) { style in
                             Button {
                                 Haptics.selection()
                                 withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
-                                    artworkStyleRaw = style.rawValue
+                                    theme.coverMode = style
                                 }
                             } label: {
                                 HStack {
-                                    Text(style.label)
-                                    if artworkStyle == style {
+                                    Text(style.title)
+                                    if theme.coverMode == style {
                                         Image(systemName: "checkmark")
                                     }
                                 }
                             }
                         }
                     } label: {
-                        Label("Artwork Layout", systemImage: "rectangle.inset.filled")
+                        Label("Cover Style", systemImage: "opticaldisc")
                     }
 
                     Menu {

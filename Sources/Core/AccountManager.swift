@@ -37,6 +37,7 @@ final class AccountManager: ObservableObject {
     private let session: URLSession
     private var authToken: String?
     private var debouncedSyncTask: Task<Void, Never>?
+    private var debouncedPrefsTask: Task<Void, Never>?
 
     private static let keychainService = "com.nvirya.music.auth"
     private static let keychainAccount = "session_token"
@@ -414,6 +415,78 @@ final class AccountManager: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Cloud Preferences & Listening Stats (API v2.0)
+
+    func scheduleDebouncedPreferencesSync(_ payload: SyncablePlayerPreferences) {
+        guard isSignedIn else { return }
+        debouncedPrefsTask?.cancel()
+        debouncedPrefsTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.syncPreferences(payload)
+        }
+    }
+
+    func syncPreferences(_ payload: SyncablePlayerPreferences) async {
+        guard isSignedIn else { return }
+        struct PutPrefsBody: Encodable {
+            let preferences: SyncablePlayerPreferences
+            let updatedAt: Int64
+        }
+        struct PutPrefsResp: Decodable {
+            let ok: Bool
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let _: PutPrefsResp? = try? await requestJSON(
+            method: "PUT",
+            path: "/api/v1/music/preferences",
+            body: PutPrefsBody(preferences: payload, updatedAt: nowMs),
+            authenticated: true
+        )
+    }
+
+    func pullPreferences() async -> SyncablePlayerPreferences? {
+        guard isSignedIn else { return nil }
+        struct GetPrefsResp: Decodable {
+            let preferences: SyncablePlayerPreferences?
+        }
+        let resp: GetPrefsResp? = try? await requestJSON(
+            method: "GET",
+            path: "/api/v1/music/preferences",
+            authenticated: true
+        )
+        return resp?.preferences
+    }
+
+    func scrobbleListeningEvent(_ record: ListeningEventRecord) async {
+        guard isSignedIn else { return }
+        struct ScrobbleBody: Encodable {
+            let trackId: String
+            let title: String
+            let artist: String
+            let artworkURL: String?
+            let durationSeconds: Int
+            let playedAt: Int64
+        }
+        struct ScrobbleResp: Decodable {
+            let ok: Bool
+        }
+        let playedMs = Int64(record.playedAt.timeIntervalSince1970 * 1000)
+        let _: ScrobbleResp? = try? await requestJSON(
+            method: "POST",
+            path: "/api/v1/music/stats/scrobble",
+            body: ScrobbleBody(
+                trackId: record.trackId,
+                title: record.title,
+                artist: record.artist,
+                artworkURL: record.thumbnailURL,
+                durationSeconds: record.durationSeconds,
+                playedAt: playedMs
+            ),
+            authenticated: true
+        )
     }
 
     // MARK: - Session & Keychain Persistence
