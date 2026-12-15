@@ -528,7 +528,7 @@ struct NowPlayingOverlayHost: View {
                 beatPulse: player.beatPulse,
                 pulseEnabled: isOpen && beatPulseEnabled && !reduceMotion && player.isPlaying
             )
-        case .coverTint:
+        case .coverGradient:
             ZStack {
                 AmbientBackdropView(
                     ambientImage: ambientImage,
@@ -541,7 +541,7 @@ struct NowPlayingOverlayHost: View {
                     endPoint: .bottom
                 )
             }
-        case .graphite:
+        case .darkGradient:
             Color(red: 0.10, green: 0.11, blue: 0.13)
         case .oledBlack:
             Color.black

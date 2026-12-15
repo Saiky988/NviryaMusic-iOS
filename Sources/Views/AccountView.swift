@@ -96,7 +96,7 @@ struct AccountView: View {
 
     private var appVersionText: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.6"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "63"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "64"
         return "v\(short) (\(build))"
     }
 

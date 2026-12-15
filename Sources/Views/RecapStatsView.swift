@@ -281,55 +281,66 @@ struct RecapStatsView: View {
     // MARK: - Top Tracks
 
     private var topTracksSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let topItems = Array(summary.topTracks.prefix(8))
+        let allTracks = summary.topTracks.map(\.track)
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Top Tracks")
                 .font(.headline)
                 .foregroundStyle(Color.primary)
                 .padding(.horizontal, 20)
 
             VStack(spacing: 0) {
-                let allTracks = summary.topTracks.map(\.track)
-                ForEach(Array(summary.topTracks.prefix(8).enumerated()), id: \.element.id) { idx, item in
-                    Button {
-                        Haptics.light()
-                        player.play(track: item.track, inQueue: allTracks)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Text("\(idx + 1)")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
-                                .foregroundStyle(Brand.accent)
-                                .frame(width: 22)
-
-                            ArtworkImageView(candidates: item.track.artworkCandidates, size: 44, cornerRadius: 8)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.track.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.primary)
-                                    .lineLimit(1)
-                                Text(item.track.artist)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text("\(item.plays) plays")
-                                .font(.caption.monospacedDigit().weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    if idx < min(8, summary.topTracks.count) - 1 {
-                        Divider().padding(.leading, 78)
-                    }
+                ForEach(Array(topItems.enumerated()), id: \.element.id) { idx, item in
+                    topTrackRow(
+                        rank: idx + 1,
+                        item: item,
+                        allTracks: allTracks,
+                        showDivider: idx < topItems.count - 1
+                    )
                 }
             }
             .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 20)
+        }
+    }
+
+    @ViewBuilder
+    private func topTrackRow(rank: Int, item: RankedTrackStat, allTracks: [Track], showDivider: Bool) -> some View {
+        Button {
+            Haptics.light()
+            player.play(track: item.track, inQueue: allTracks)
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(rank)")
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(Brand.accent)
+                    .frame(width: 22)
+
+                ArtworkImageView(candidates: item.track.highResArtworkCandidates, size: 44, cornerRadius: 8)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.track.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    Text(item.track.artist)
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text("\(item.plays) plays")
+                    .font(.caption.monospacedDigit().weight(.medium))
+                    .foregroundStyle(Color.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+
+        if showDivider {
+            Divider().padding(.leading, 78)
         }
     }
 

@@ -157,7 +157,7 @@ struct LyricsShareCardView: View {
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                ArtworkImageView(candidates: track.artworkCandidates, size: 42, cornerRadius: 8)
+                ArtworkImageView(candidates: track.highResArtworkCandidates, size: 42, cornerRadius: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track.title)
                         .font(.subheadline.weight(.bold))
