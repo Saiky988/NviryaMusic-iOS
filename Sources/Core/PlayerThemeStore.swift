@@ -5,6 +5,7 @@ import SwiftUI
 
 enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     case flagship
+    case horizonDial
     case poster
     case timeline
     case lyricsFocus
@@ -17,6 +18,7 @@ enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .flagship: return "Flagship"
+        case .horizonDial: return "Horizon Dial"
         case .poster: return "Poster"
         case .timeline: return "Timeline"
         case .lyricsFocus: return "Lyrics Focus"
@@ -29,6 +31,7 @@ enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     var subtitle: String {
         switch self {
         case .flagship: return "Fluid glass, vinyl & turntable"
+        case .horizonDial: return "Curved art horizon, radial dial & kinetic lyrics"
         case .poster: return "Full-bleed editorial poster & bold type"
         case .timeline: return "Time-coded ruler & studio deck"
         case .lyricsFocus: return "Kinetic synced lyrics front & center"
@@ -41,6 +44,7 @@ enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     var icon: String {
         switch self {
         case .flagship: return "sparkles.rectangle.stack"
+        case .horizonDial: return "dial.high.fill"
         case .poster: return "photo.artframe"
         case .timeline: return "ruler"
         case .lyricsFocus: return "quote.bubble.fill"

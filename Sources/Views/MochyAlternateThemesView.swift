@@ -592,7 +592,7 @@ struct LyricsFocusPlayerView: View {
     }
 }
 
-// MARK: - 4. Bedside Tiles Theme (Modular OLED StandBy Bento Tiles, Portrait & Landscape)
+// MARK: - 4. Bedside Tiles Theme (Bounded Zero-Overflow OLED StandBy Bento Tiles, Portrait & Landscape)
 
 struct BedsideTilesPlayerView: View {
     @EnvironmentObject private var player: AudioPlayerManager
@@ -612,71 +612,98 @@ struct BedsideTilesPlayerView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let isLandscape = geo.size.width > geo.size.height
+            let W = geo.size.width
+            let H = geo.size.height
+            let isLandscape = W > H
+            let padH: CGFloat = isLandscape ? max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 20) : 18
+            let padTop: CGFloat = max(geo.safeAreaInsets.top, isLandscape ? 12 : 48)
+            let padBottom: CGFloat = max(geo.safeAreaInsets.bottom, isLandscape ? 14 : 24)
+            let contentW = max(200, W - padH * 2)
+            let contentH = max(200, H - padTop - padBottom - 54)
+
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                VStack(spacing: 14) {
-                    HStack {
-                        Button(action: onClose) {
-                            Image(systemName: "chevron.down")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Color.white.opacity(nightDim ? 0.32 : 0.72))
-                                .frame(width: 34, height: 34)
-                                .background(Color.white.opacity(0.08), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Spacer()
-
-                        Button {
-                            Haptics.light()
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                nightDim.toggle()
-                            }
-                        } label: {
-                            Label(nightDim ? "Dim On" : "Night Dim", systemImage: nightDim ? "moon.fill" : "moon")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(nightDim ? Color.orange.opacity(0.85) : Color.white.opacity(0.75))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Color.white.opacity(0.08), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-
-                        Button(action: onOpenStudio) {
-                            Image(systemName: "paintpalette.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(Color.white.opacity(nightDim ? 0.32 : 0.72))
-                                .frame(width: 34, height: 34)
-                                .background(Color.white.opacity(0.08), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.top, max(geo.safeAreaInsets.top, isLandscape ? 10 : 44))
-                    .padding(.horizontal, 20)
+                VStack(spacing: 12) {
+                    bedsideTopBar
+                        .frame(height: 38)
+                        .padding(.horizontal, padH)
+                        .padding(.top, padTop)
 
                     if isLandscape {
-                        HStack(spacing: 14) {
+                        let tileW = max(100, (contentW - 24) / 3.0)
+                        let artSize = max(72, min(tileW - 28, contentH - 76))
+                        HStack(spacing: 12) {
                             clockTile
-                            trackArtTile
+                                .frame(width: tileW, height: contentH)
+                            trackArtTile(artSize: artSize)
+                                .frame(width: tileW, height: contentH)
                             transportTile
+                                .frame(width: tileW, height: contentH)
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 16))
+                        .padding(.horizontal, padH)
+                        .padding(.bottom, padBottom)
                     } else {
-                        VStack(spacing: 14) {
+                        let topH = contentH * 0.40
+                        let bottomH = contentH * 0.60 - 12
+                        let halfW = max(100, (contentW - 12) / 2.0)
+                        let artSize = max(76, min(halfW - 28, bottomH - 78))
+                        VStack(spacing: 12) {
                             clockTile
-                            HStack(spacing: 14) {
-                                trackArtTile
+                                .frame(width: contentW, height: topH)
+                            HStack(spacing: 12) {
+                                trackArtTile(artSize: artSize)
+                                    .frame(width: halfW, height: bottomH)
                                 transportTile
+                                    .frame(width: halfW, height: bottomH)
                             }
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, max(geo.safeAreaInsets.bottom, 24))
+                        .padding(.horizontal, padH)
+                        .padding(.bottom, padBottom)
                     }
                 }
             }
+            .frame(width: W, height: H)
+            .clipped()
+        }
+    }
+
+    private var bedsideTopBar: some View {
+        HStack {
+            Button(action: onClose) {
+                Image(systemName: "chevron.down")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(nightDim ? 0.32 : 0.72))
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                Haptics.light()
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    nightDim.toggle()
+                }
+            } label: {
+                Label(nightDim ? "Dim On" : "Night Dim", systemImage: nightDim ? "moon.fill" : "moon")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(nightDim ? Color.orange.opacity(0.85) : Color.white.opacity(0.75))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onOpenStudio) {
+                Image(systemName: "paintpalette.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.white.opacity(nightDim ? 0.32 : 0.72))
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -689,10 +716,10 @@ struct BedsideTilesPlayerView: View {
                     .foregroundStyle(nightDim ? Color.orange.opacity(0.55) : Brand.accent)
 
                 Text(context.date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)))
-                    .font(.system(size: 56, weight: .bold, design: .rounded))
+                    .font(.system(size: 54, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(nightDim ? Color.orange.opacity(0.82) : Color.white)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.55)
                     .lineLimit(1)
 
                 Spacer(minLength: 0)
@@ -706,21 +733,25 @@ struct BedsideTilesPlayerView: View {
                         .foregroundStyle(Color.white.opacity(nightDim ? 0.35 : 0.65))
                 }
             }
-            .padding(18)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
             )
+            .clipped()
         }
     }
 
-    private var trackArtTile: some View {
+    private func trackArtTile(artSize: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 14)
-                .aspectRatio(1, contentMode: .fit)
+            ArtworkImageView(candidates: artworkCandidates, size: artSize, cornerRadius: 14)
+                .frame(width: artSize, height: artSize)
+                .clipped()
                 .opacity(nightDim ? 0.45 : 1.0)
+
+            Spacer(minLength: 0)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.currentTrack?.title ?? "Not Playing")
@@ -733,17 +764,18 @@ struct BedsideTilesPlayerView: View {
                     .lineLimit(1)
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         )
+        .clipped()
     }
 
     private var transportTile: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             if let codec = player.audioCodecShortLabel {
                 Text(codec)
                     .font(.system(size: 10, weight: .bold, design: .rounded))
@@ -763,12 +795,12 @@ struct BedsideTilesPlayerView: View {
                 player.togglePlayPause()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 56))
+                    .font(.system(size: 52))
                     .foregroundStyle(nightDim ? Color.orange.opacity(0.75) : Color.white)
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 24) {
+            HStack(spacing: 22) {
                 Button {
                     Haptics.light()
                     player.previousTrack()
@@ -796,12 +828,360 @@ struct BedsideTilesPlayerView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(audioFX.hasActiveEffects ? Brand.accent : Color.white.opacity(0.45))
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(Color(white: 0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
         )
+        .clipped()
+    }
+}
+
+// MARK: - 5. Horizon Dial Theme (Viral Mochy TikTok Curved Artwork Arc + Radial Tick Dial + Kinetic Lyrics)
+
+struct HorizonDialPlayerView: View {
+    @EnvironmentObject private var player: AudioPlayerManager
+    @EnvironmentObject private var library: LibraryStore
+    @ObservedObject var progress: PlaybackProgressStore
+    @ObservedObject var lyricState: PlaybackActiveLineStore
+
+    let onClose: () -> Void
+    let onOpenStudio: () -> Void
+    let onOpenShare: () -> Void
+
+    private var artworkCandidates: [URL] {
+        player.currentArtworkCandidates.isEmpty
+            ? (player.currentTrack?.highResArtworkCandidates ?? [])
+            : player.currentArtworkCandidates
+    }
+
+    private var fraction: Double {
+        guard progress.duration > 0 else { return 0 }
+        return min(1, max(0, progress.currentTime / progress.duration))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let W = geo.size.width
+            let H = geo.size.height
+            let isLandscape = W > H
+
+            ZStack {
+                // Soft blurred cover atmosphere
+                ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
+                    .frame(width: W, height: H)
+                    .blur(radius: 44)
+                    .overlay(
+                        LinearGradient(
+                            colors: [Color.black.opacity(0.28), Color.black.opacity(0.76)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .ignoresSafeArea()
+
+                if isLandscape {
+                    landscapeHorizon(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
+                } else {
+                    portraitHorizon(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
+                }
+            }
+            .frame(width: W, height: H)
+            .clipped()
+        }
+    }
+
+    private func portraitHorizon(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        let discDiameter = W * 1.48
+        let arcBottomY = H * 0.44
+        return ZStack(alignment: .top) {
+            // Giant curved circular album art horizon sweeping across the top
+            ArtworkImageView(candidates: artworkCandidates, size: discDiameter, cornerRadius: discDiameter * 0.5)
+                .frame(width: discDiameter, height: discDiameter)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.32), lineWidth: 2.5)
+                )
+                .shadow(color: Color.black.opacity(0.45), radius: 24, y: 12)
+                .position(x: W * 0.5, y: arcBottomY - discDiameter * 0.5)
+
+            // Curved Radial Tick-Mark Dial hugging the bottom arc of the artwork
+            radialArcDial(width: W, radius: discDiameter * 0.5 + 16, centerY: arcBottomY - discDiameter * 0.5)
+                .frame(width: W, height: arcBottomY + 46)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let ratio = min(1, max(0, value.location.x / max(1, W)))
+                            player.seek(to: Double(ratio) * progress.duration)
+                        }
+                )
+
+            // Top Floating Navigation Bar
+            horizonTopBar
+                .padding(.top, max(safeTop, 46))
+                .padding(.horizontal, 20)
+
+            // Bottom Half: Kinetic Oversized Lyrics + Right Vertical Floating Controls
+            VStack(spacing: 0) {
+                Spacer()
+                    .frame(height: arcBottomY + 34)
+
+                HStack(alignment: .bottom, spacing: 10) {
+                    horizonLyricsScroll
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    verticalGlassControls
+                        .padding(.bottom, max(safeBottom, 20))
+                }
+                .padding(.leading, 22)
+                .padding(.trailing, 14)
+
+                // Subtle bottom track metadata bar
+                HStack(spacing: 8) {
+                    Text(player.currentTrack?.title ?? "Not Playing")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .lineLimit(1)
+                    Text("·")
+                        .foregroundStyle(Color.white.opacity(0.45))
+                    Text(player.currentTrack?.artist ?? "")
+                        .font(.caption)
+                        .foregroundStyle(Color.white.opacity(0.60))
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 22)
+                .padding(.bottom, max(safeBottom, 16))
+            }
+        }
+    }
+
+    private func landscapeHorizon(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        let discSize = min(H - 54, W * 0.38)
+        return VStack(spacing: 0) {
+            horizonTopBar
+                .padding(.top, max(safeTop, 10))
+                .padding(.horizontal, 24)
+
+            HStack(spacing: 24) {
+                VStack(spacing: 14) {
+                    ArtworkImageView(candidates: artworkCandidates, size: discSize, cornerRadius: discSize * 0.5)
+                        .frame(width: discSize, height: discSize)
+                        .clipShape(Circle())
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 2))
+                        .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
+
+                    HStack(spacing: 20) {
+                        Button {
+                            Haptics.light()
+                            player.previousTrack()
+                        } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            Haptics.medium()
+                            player.togglePlayPause()
+                        } label: {
+                            Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                                .font(.system(size: 44))
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            Haptics.light()
+                            player.nextTrack()
+                        } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(width: W * 0.40)
+
+                horizonLyricsScroll
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, max(safeBottom, 12))
+        }
+    }
+
+    private func radialArcDial(width: CGFloat, radius: CGFloat, centerY: CGFloat) -> some View {
+        Canvas { ctx, size in
+            let cx = size.width * 0.5
+            let tickCount = 34
+            let startDeg = 60.0
+            let endDeg = 120.0
+            let activeIndex = Int(round(fraction * Double(tickCount)))
+
+            for i in 0...tickCount {
+                let t = Double(i) / Double(tickCount)
+                let deg = endDeg - t * (endDeg - startDeg)
+                let rad = deg * Double.pi / 180.0
+                let isMajor = i % 5 == 0
+                let innerR = radius + 4
+                let outerR = radius + (isMajor ? 24 : 15)
+
+                let p1 = CGPoint(x: cx + CGFloat(cos(rad)) * innerR, y: centerY + CGFloat(sin(rad)) * innerR)
+                let p2 = CGPoint(x: cx + CGFloat(cos(rad)) * outerR, y: centerY + CGFloat(sin(rad)) * outerR)
+
+                var path = Path()
+                path.move(to: p1)
+                path.addLine(to: p2)
+
+                let isPassed = i <= activeIndex
+                let color = isPassed ? Color.white.opacity(0.95) : Color.white.opacity(isMajor ? 0.42 : 0.24)
+                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: isMajor ? 2.6 : 1.8, lineCap: .round))
+            }
+        }
+    }
+
+    private var horizonLyricsScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
+                        ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { idx, line in
+                            horizonLyricLine(idx: idx, line: line)
+                                .id(idx)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(player.currentTrack?.title ?? "Not Playing")
+                                .font(.system(size: 32, weight: .heavy, design: .rounded))
+                                .foregroundStyle(Color.white)
+                            Text(player.currentTrack?.artist ?? "")
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Color.white.opacity(0.65))
+                        }
+                        .padding(.top, 24)
+                    }
+                }
+                .padding(.vertical, 16)
+            }
+            .onChange(of: lyricState.activeLyricIndex) { active in
+                if let active {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.85)) {
+                        proxy.scrollTo(active, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func horizonLyricLine(idx: Int, line: LyricLine) -> some View {
+        let isActive = lyricState.activeLyricIndex == idx
+        return Button {
+            Haptics.light()
+            player.seek(to: max(0, line.time - lyricState.lyricsOffset))
+        } label: {
+            Text(line.text)
+                .font(.system(size: isActive ? 32 : 23, weight: isActive ? .heavy : .bold, design: .rounded))
+                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.32))
+                .blur(radius: isActive ? 0 : 1.0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isActive)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var verticalGlassControls: some View {
+        VStack(spacing: 14) {
+            if let track = player.currentTrack {
+                Button {
+                    Haptics.medium()
+                    library.toggleFavorite(track)
+                } label: {
+                    Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(library.isFavorite(track) ? Brand.accent : Color.white)
+                        .frame(width: 40, height: 40)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                Haptics.light()
+                player.previousTrack()
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.14), in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                Haptics.medium()
+                player.togglePlayPause()
+            } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 44, height: 44)
+                    .background(Color.white, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                Haptics.light()
+                player.nextTrack()
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.14), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var horizonTopBar: some View {
+        HStack {
+            Button(action: onClose) {
+                Image(systemName: "chevron.down")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(width: 34, height: 34)
+                    .background(.ultraThinMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                Button(action: onOpenShare) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onOpenStudio) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }

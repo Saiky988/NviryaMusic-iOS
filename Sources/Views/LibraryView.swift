@@ -228,13 +228,10 @@ struct LibraryView: View {
                         .padding(.horizontal, 20)
                     }
                 }
-                .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+                .padding(.bottom, player.currentTrack != nil ? 156 : 96)
             }
             .coordinateSpace(name: "libraryScroll")
-            .overlay(alignment: .top) {
-                FloatingGlassHeaderBar(title: "Library", isVisible: showInlineNavTitle)
-            }
-            .background(Color(uiColor: .systemBackground))
+            .background(NviryaPalette.canvas)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
@@ -391,11 +388,11 @@ private struct SavedAlbumsView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 12)
-                    .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+                    .padding(.bottom, player.currentTrack != nil ? 156 : 96)
                 }
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas)
         .navigationTitle("Albums")
     }
 }
@@ -456,7 +453,7 @@ private struct LibraryArtistsView: View {
                 .listStyle(.plain)
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas)
         .navigationTitle("Artists")
     }
 
@@ -577,7 +574,7 @@ private struct TrackCollectionView: View {
                 .listStyle(.plain)
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas)
         .navigationTitle(title)
         .toolbar {
             if kind == .recentlyPlayed && !tracks.isEmpty {
@@ -653,7 +650,7 @@ private struct PlaylistsListView: View {
                 .listStyle(.plain)
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas)
         .navigationTitle("Playlists")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -762,9 +759,9 @@ struct PlaylistDetailView: View {
                             }
                         }
                     }
-                    .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+                    .padding(.bottom, player.currentTrack != nil ? 156 : 96)
                 }
-                .background(Color(uiColor: .systemBackground))
+                .background(NviryaPalette.canvas)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -1017,7 +1014,7 @@ private struct DownloadedTracksView: View {
                 .listStyle(.plain)
             }
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas)
         .navigationTitle("Downloaded")
         .toolbar {
             if !downloads.downloadedTracks.isEmpty {

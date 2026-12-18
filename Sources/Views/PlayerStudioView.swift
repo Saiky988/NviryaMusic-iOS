@@ -22,6 +22,8 @@ struct PlayerStudioView: View {
                 playbackPolishSection
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(NviryaPalette.canvas)
             .navigationTitle("Player Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -34,6 +36,7 @@ struct PlayerStudioView: View {
                 }
             }
         }
+        .environment(\.colorScheme, .dark)
         .tint(Brand.accent)
     }
 

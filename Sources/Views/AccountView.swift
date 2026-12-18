@@ -4,7 +4,7 @@ import CoreImage.CIFilterBuiltins
 import PhotosUI
 import SwiftUI
 
-// MARK: - Inline Apple Music-Style Account Avatar Button (Sits Level with Large Title)
+// MARK: - Studio Account Avatar Button
 
 struct AccountAvatarButton: View {
     @EnvironmentObject private var account: AccountManager
@@ -17,31 +17,38 @@ struct AccountAvatarButton: View {
         } label: {
             if let user = account.currentUser {
                 if let avatar = user.avatarURL, let url = URL(string: avatar) {
-                    ArtworkImageView(candidates: [url], size: 28, cornerRadius: 14)
+                    ArtworkImageView(candidates: [url], size: 32, cornerRadius: 16)
                         .overlay(
                             Circle()
-                                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
                         )
                 } else {
                     Text(user.initials)
-                        .font(.caption2.weight(.bold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 28, height: 28)
-                        .background(Color(uiColor: .systemGray2), in: Circle())
+                        .frame(width: 32, height: 32)
+                        .background(
+                            LinearGradient(
+                                colors: [Brand.accent, Color(red: 0.14, green: 0.24, blue: 0.62)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            in: Circle()
+                        )
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
                 }
             } else {
                 Image(systemName: "person.crop.circle.fill")
-                    .font(.system(size: 26, weight: .regular))
-                    .foregroundStyle(Brand.accent)
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(Color.white.opacity(0.88))
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Account")
+        .accessibilityLabel("Settings")
     }
 }
 
-/// Zero-jitter frosted glass header bar that simply fades in/out on scroll
-/// without mutating UINavigationBar layout mid-flick.
+/// Retained for secondary detail views.
 struct FloatingGlassHeaderBar: View {
     let title: String
     let isVisible: Bool
@@ -50,12 +57,12 @@ struct FloatingGlassHeaderBar: View {
         VStack(spacing: 0) {
             Text(title)
                 .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(.ultraThinMaterial, ignoresSafeAreaEdges: .top)
+                .background(NviryaPalette.canvas.opacity(0.92), ignoresSafeAreaEdges: .top)
             Divider()
-                .opacity(0.35)
+                .opacity(0.25)
         }
         .opacity(isVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.20), value: isVisible)
@@ -63,7 +70,7 @@ struct FloatingGlassHeaderBar: View {
     }
 }
 
-// MARK: - Main Account Sheet (All Sub-Flows Use NavigationLink Push — Zero Nested-Sheet Drop Bug)
+// MARK: - Main Settings & Account Hub (Mochy Obsidian Studio Design)
 
 private enum AccountRoute: Hashable {
     case signIn
@@ -87,6 +94,7 @@ struct AccountView: View {
     @Environment(\.dismiss) private var dismiss
 
     @StateObject private var router = AccountRouter()
+    @State private var searchText: String = ""
     @State private var selectedAvatarItem: PhotosPickerItem?
     @State private var showSignOutConfirm: Bool = false
     @State private var showAudioFXSheet: Bool = false
@@ -95,31 +103,76 @@ struct AccountView: View {
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.7"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "66"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.8"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "67"
         return "v\(short) (\(build))"
+    }
+
+    private func matches(_ keywords: String) -> Bool {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return true }
+        return keywords.lowercased().contains(q)
     }
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            List {
-                if let user = account.currentUser, account.isSignedIn {
-                    profileHeaderSection(user: user)
-                    audioFXSection
-                    playbackQuickSection
-                    cloudAndDevicesSections
-                    aboutSection
-                    signOutSection
-                } else {
-                    signedOutSections
-                    audioFXSection
-                    playbackQuickSection
-                    aboutSection
+            ZStack {
+                NviryaPalette.canvas.ignoresSafeArea()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 18) {
+                        settingsTopBar
+                        searchBar
+
+                        if let err = account.errorMessage, !err.isEmpty {
+                            feedbackBanner(text: err, isError: true)
+                        }
+                        if let banner = statusBanner {
+                            feedbackBanner(text: banner, isError: false)
+                        }
+
+                        if matches("recommended horizon dial theme sound studio eq dsp quick") {
+                            recommendedCard
+                        }
+
+                        if matches("player studio theme poster timeline horizon dial ipod bedside vinyl turntable seekbar") {
+                            playerStudioBannerCard
+                        }
+
+                        if matches("account profile sign in login register nvirya id avatar cloud") {
+                            if let user = account.currentUser, account.isSignedIn {
+                                signedInProfileCard(user: user)
+                            } else {
+                                signedOutCard
+                            }
+                        }
+
+                        if matches("audio sound studio eq reverb 8d loudness recap stats listening streak") {
+                            audioAndRecapCard
+                        }
+
+                        if matches("playback fade speed dial pins studio") {
+                            playbackCard
+                        }
+
+                        if account.isSignedIn && matches("cloud sync devices qr pair sessions revoke sign out") {
+                            cloudAndDevicesCard
+                        }
+
+                        if matches("about version website github developer nvirya") {
+                            aboutCard
+                        }
+
+                        if account.isSignedIn && matches("sign out logout") {
+                            signOutButton
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 14)
+                    .padding(.bottom, 40)
                 }
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarHidden(true)
             .navigationDestination(for: AccountRoute.self) { route in
                 switch route {
                 case .signIn:
@@ -132,15 +185,6 @@ struct AccountView: View {
                     ApproveDevicePairingView()
                 case .editProfile:
                     EditProfileView()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
                 }
             }
             .sheet(isPresented: $showAudioFXSheet) {
@@ -188,202 +232,351 @@ struct AccountView: View {
                 }
             }
         }
+        .environment(\.colorScheme, .dark)
         .tint(Brand.accent)
     }
 
-    // MARK: - Signed-Out Sections
+    // MARK: - Top Header & Search
 
-    @ViewBuilder
-    private var signedOutSections: some View {
-        Section {
-            VStack(spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Brand.accent, Color(red: 0.08, green: 0.16, blue: 0.48)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(height: 112)
-                        .overlay(
-                            Circle()
-                                .fill(Color.white.opacity(0.10))
-                                .frame(width: 140, height: 140)
-                                .offset(x: 90, y: -30)
-                        )
-                        .clipped()
-
-                    HStack(spacing: 14) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.white.opacity(0.18))
-                                .frame(width: 56, height: 56)
-                            Image(systemName: "waveform.circle.fill")
-                                .font(.system(size: 32, weight: .bold))
-                                .foregroundStyle(Color.white)
-                        }
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Nvirya ID")
-                                .font(.title3.weight(.heavy))
-                                .foregroundStyle(Color.white)
-                            Text("Sync themes, playlists, listening recap & devices.")
-                                .font(.caption)
-                                .foregroundStyle(Color.white.opacity(0.82))
-                                .lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .padding(.top, 4)
-
-                VStack(spacing: 10) {
-                    Button {
-                        Haptics.light()
-                        router.path.append(AccountRoute.signIn)
-                    } label: {
-                        Text("Sign In")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.borderless)
-
-                    Button {
-                        Haptics.light()
-                        router.path.append(AccountRoute.createAccount)
-                    } label: {
-                        Text("Create Account")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Brand.accent)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(
-                                Brand.accent.opacity(0.10),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.borderless)
-
-                    Button {
-                        Haptics.light()
-                        router.path.append(AccountRoute.quickPair)
-                    } label: {
-                        Label("Quick Pair with QR or Code", systemImage: "qrcode")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.primary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(
-                                Color(uiColor: .secondarySystemFill),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.borderless)
-                }
-                .padding(.top, 2)
+    private var settingsTopBar: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Brand.accent.opacity(0.20))
+                    .frame(width: 36, height: 36)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Brand.accent)
             }
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-        } footer: {
-            Text("Nvirya Music is local-first. Signing in is completely optional.")
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Settings")
+                    .font(.system(size: 26, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color.white)
+                Text("Nvirya Studio · \(appVersionText)")
+                    .font(.caption)
+                    .foregroundStyle(NviryaPalette.inkMuted)
+            }
+
+            Spacer()
+
+            Button {
+                Haptics.light()
+                dismiss()
+            } label: {
+                Text("Done")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(NviryaPalette.surfaceElevated, in: Capsule())
+                    .overlay(Capsule().strokeBorder(NviryaPalette.stroke, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
     }
 
-    // MARK: - Signed-In Profile Header (Compact Apple ID Style)
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(NviryaPalette.inkMuted)
 
-    @ViewBuilder
-    private func profileHeaderSection(user: NviryaUser) -> some View {
-        Section {
-            HStack(spacing: 14) {
-                PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
-                    ZStack(alignment: .bottomTrailing) {
-                        if let avatar = user.avatarURL, let url = URL(string: avatar) {
-                            ArtworkImageView(candidates: [url], size: 60, cornerRadius: 30)
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.75))
-                        } else {
-                            Text(user.initials)
-                                .font(.title3.weight(.bold))
-                                .foregroundStyle(Color.white)
-                                .frame(width: 60, height: 60)
-                                .background(
-                                    LinearGradient(
-                                        colors: [Brand.accent, Brand.accent.opacity(0.75)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    in: Circle()
-                                )
-                        }
+            TextField("Search settings", text: $searchText)
+                .font(.subheadline)
+                .foregroundStyle(Color.white)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
 
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.white)
-                            .frame(width: 20, height: 20)
-                            .background(Brand.accent, in: Circle())
-                            .overlay(Circle().strokeBorder(Color(uiColor: .secondarySystemGroupedBackground), lineWidth: 1.5))
-                    }
-                }
-                .buttonStyle(.borderless)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(user.displayName)
-                        .font(.headline)
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(1)
-
-                    Text("@\(user.username)")
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-
-                    Text("\(library.favorites.count) Favorites · \(library.playlists.count) Playlists · \(library.savedAlbums.count) Albums")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .foregroundStyle(NviryaPalette.inkMuted)
                 }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NviryaPalette.stroke, lineWidth: 1)
+        )
+    }
 
-                Spacer(minLength: 4)
+    private func feedbackBanner(text: String, isError: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.subheadline)
+            Text(text)
+                .font(.footnote.weight(.medium))
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(isError ? Color.red : Color.green)
+        .padding(14)
+        .background((isError ? Color.red : Color.green).opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    // MARK: - Mochy-Style Recommended For You Card
+
+    private var recommendedCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("RECOMMENDED FOR YOU")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .tracking(1.1)
+                .foregroundStyle(NviryaPalette.inkMuted)
+
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.medium()
+                    theme.playerStyle = .horizonDial
+                    statusBanner = "Switched player theme to Horizon Dial."
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Image(systemName: "dial.medium.fill")
+                            .font(.title3)
+                            .foregroundStyle(Brand.accent)
+                        Text("Horizon Dial")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.white)
+                        Text("Curved arc + lyrics")
+                            .font(.caption2)
+                            .foregroundStyle(NviryaPalette.inkSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(theme.playerStyle == .horizonDial ? Brand.accent : NviryaPalette.stroke, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
 
                 Button {
                     Haptics.light()
-                    router.path.append(AccountRoute.editProfile)
+                    showAudioFXSheet = true
                 } label: {
-                    Text("Edit")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Brand.accent)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Brand.accent.opacity(0.10), in: Capsule(style: .continuous))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.title3)
+                            .foregroundStyle(Color.cyan)
+                        Text("Sound Studio")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.white)
+                        Text(audioFX.hasActiveEffects ? "DSP Active" : "10-Band EQ & 8D")
+                            .font(.caption2)
+                            .foregroundStyle(audioFX.hasActiveEffects ? Color.cyan : NviryaPalette.inkSecondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(NviryaPalette.stroke, lineWidth: 1)
+                    )
                 }
-                .buttonStyle(.borderless)
-            }
-            .padding(.vertical, 4)
-        }
-
-        if let err = account.errorMessage, !err.isEmpty {
-            Section {
-                Label(err, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                .buttonStyle(.plain)
             }
         }
-
-        if let banner = statusBanner {
-            Section {
-                Label(banner, systemImage: "checkmark.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.green)
-            }
-        }
+        .padding(16)
+        .nviryaCard(radius: 22)
     }
 
-    // MARK: - Audio FX Section
+    // MARK: - Featured Player Studio Banner
+
+    private var playerStudioBannerCard: some View {
+        Button {
+            Haptics.light()
+            showPlayerStudioSheet = true
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Brand.accent, Color(red: 0.08, green: 0.14, blue: 0.36)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        Circle()
+                            .fill(Color.white.opacity(0.10))
+                            .frame(width: 150, height: 150)
+                            .offset(x: 110, y: -34)
+                    )
+                    .clipped()
+
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.white.opacity(0.18))
+                            .frame(width: 50, height: 50)
+                        Image(systemName: "paintpalette.fill")
+                            .font(.title2.weight(.bold))
+                            .foregroundStyle(Color.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Player Studio · 8 Themes")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(Color.white)
+                        Text("\(theme.playerStyle.title) · \(theme.coverMode.title) · \(theme.seekBarStyle.title)")
+                            .font(.caption)
+                            .foregroundStyle(Color.white.opacity(0.82))
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                }
+                .padding(18)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Nvirya ID Profile Cards
+
+    private var signedOutCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(Brand.accent.opacity(0.22))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Brand.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nvirya ID")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(Color.white)
+                    Text("Sync themes, library, listening recap & devices.")
+                        .font(.caption)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Haptics.light()
+                    router.path.append(AccountRoute.signIn)
+                } label: {
+                    Text("Sign In")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(Brand.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Haptics.light()
+                    router.path.append(AccountRoute.createAccount)
+                } label: {
+                    Text("Create Account")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(NviryaPalette.stroke, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                Haptics.light()
+                router.path.append(AccountRoute.quickPair)
+            } label: {
+                Label("Quick Pair with QR or Code", systemImage: "qrcode")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .nviryaCard(radius: 22)
+    }
+
+    private func signedInProfileCard(user: NviryaUser) -> some View {
+        HStack(spacing: 14) {
+            PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
+                ZStack(alignment: .bottomTrailing) {
+                    if let avatar = user.avatarURL, let url = URL(string: avatar) {
+                        ArtworkImageView(candidates: [url], size: 60, cornerRadius: 30)
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    } else {
+                        Text(user.initials)
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: 60, height: 60)
+                            .background(Brand.accent, in: Circle())
+                    }
+
+                    Image(systemName: "camera.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 20, height: 20)
+                        .background(Brand.accent, in: Circle())
+                        .overlay(Circle().strokeBorder(NviryaPalette.surface, lineWidth: 1.5))
+                }
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(user.displayName)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                Text("@\(user.username)")
+                    .font(.subheadline)
+                    .foregroundStyle(NviryaPalette.inkSecondary)
+                    .lineLimit(1)
+                Text("\(library.favorites.count) Favorites · \(library.playlists.count) Playlists")
+                    .font(.caption2)
+                    .foregroundStyle(NviryaPalette.inkMuted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                Haptics.light()
+                router.path.append(AccountRoute.editProfile)
+            } label: {
+                Text("Edit")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(Brand.accent.opacity(0.22), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .nviryaCard(radius: 22)
+    }
+
+    // MARK: - Studio Feature Cards
 
     private var audioFXSummaryText: String {
         var active: [String] = []
@@ -396,150 +589,95 @@ struct AccountView: View {
         return active.isEmpty ? "EQ · Loudness · Reverb · 8D Audio" : active.joined(separator: " · ")
     }
 
-    private var audioFXSection: some View {
-        Section("Player & Audio") {
-            Button {
-                Haptics.light()
-                showPlayerStudioSheet = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "paintpalette.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Brand.accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Player Studio")
-                            .font(.body)
-                            .foregroundStyle(Color.primary)
-                        Text("\(theme.playerStyle.title) · \(theme.coverMode.title) · \(theme.seekBarStyle.title)")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+    private var audioAndRecapCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("AUDIO & INSIGHTS")
 
-            Button {
-                Haptics.light()
-                showRecapSheet = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "chart.bar.xaxis")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Brand.accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Listening Recap")
-                            .font(.body)
-                            .foregroundStyle(Color.primary)
-                        Text("Listener ID · Top Tracks · Listening Streak")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                Haptics.light()
+            settingsRowButton(
+                icon: "slider.horizontal.3",
+                iconColor: Brand.accent,
+                title: "Sound Studio",
+                subtitle: audioFXSummaryText,
+                subtitleAccent: audioFX.hasActiveEffects
+            ) {
                 showAudioFXSheet = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "slider.horizontal.3")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Brand.accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Sound & Effects")
-                            .font(.body)
-                            .foregroundStyle(Color.primary)
-                        Text(audioFXSummaryText)
-                            .font(.caption)
-                            .foregroundStyle(audioFX.hasActiveEffects ? Brand.accent : Color.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+
+            Divider().overlay(NviryaPalette.stroke).padding(.leading, 54)
+
+            settingsRowButton(
+                icon: "chart.bar.xaxis",
+                iconColor: Color.purple,
+                title: "Listening Recap",
+                subtitle: "Listener ID · Top Tracks · Listening Streak",
+                subtitleAccent: false
+            ) {
+                showRecapSheet = true
+            }
         }
+        .nviryaCard(radius: 22)
     }
 
-    // MARK: - Playback & Experience Quick Toggles
-
-    private var playbackQuickSection: some View {
-        Section("Playback & Studio") {
-            Toggle(isOn: $theme.transportFadeEnabled) {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Brand.accent)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Smooth Play/Pause Fade")
-                            .font(.body)
-                            .foregroundStyle(Color.primary)
-                        Text("Gentle volume ramp on transport controls")
-                            .font(.caption)
-                            .foregroundStyle(Color.secondary)
-                    }
-                }
-            }
+    private var playbackCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("PLAYBACK & STUDIO")
 
             HStack(spacing: 12) {
-                Image(systemName: "pin.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
-                    .frame(width: 24)
+                iconBadge("waveform.path.ecg", color: Color.cyan)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Smooth Play/Pause Fade")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                    Text("Gentle volume ramp on transport controls")
+                        .font(.caption)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
+                }
+                Spacer()
+                Toggle("", isOn: $theme.transportFadeEnabled)
+                    .labelsHidden()
+                    .tint(Brand.accent)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+
+            Divider().overlay(NviryaPalette.stroke).padding(.leading, 54)
+
+            HStack(spacing: 12) {
+                iconBadge("pin.fill", color: Color.orange)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Speed Dial Pins")
-                        .font(.body)
-                        .foregroundStyle(Color.primary)
-                    Text("Pin favorite songs from the player menu")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                    Text("Pinned directly to your Home Studio")
                         .font(.caption)
-                        .foregroundStyle(Color.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                 }
                 Spacer()
                 Text("\(theme.speedDialTracks.count)/9")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.secondary)
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(NviryaPalette.inkSecondary)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
         }
+        .nviryaCard(radius: 22)
     }
 
-    // MARK: - Cloud Sync & Linked Devices
+    private var cloudAndDevicesCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("CLOUD & LINKED DEVICES")
 
-    @ViewBuilder
-    private var cloudAndDevicesSections: some View {
-        Section("Cloud Sync") {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 12) {
+                iconBadge("icloud.fill", color: Brand.accent)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(syncStatusText)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.primary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
                     Text("Favorites, playlists, and saved albums")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                 }
-
                 Spacer()
-
                 Button {
                     Haptics.light()
                     Task {
@@ -549,154 +687,210 @@ struct AccountView: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 5) {
-                        if account.isSyncing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.caption.weight(.semibold))
-                        }
-                        Text("Sync Now")
-                            .font(.subheadline.weight(.semibold))
+                    if account.isSyncing {
+                        ProgressView().tint(.white).controlSize(.small)
+                    } else {
+                        Text("Sync")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Brand.accent, in: Capsule())
                     }
-                    .foregroundStyle(Brand.accent)
                 }
                 .buttonStyle(.plain)
                 .disabled(account.isSyncing)
             }
-            .padding(.vertical, 2)
-        }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
 
-        Section("Devices") {
-            NavigationLink {
-                ApproveDevicePairingView()
-            } label: {
-                Label("Link Another Device (QR / Code)", systemImage: "qrcode.viewfinder")
-                    .foregroundStyle(Brand.accent)
+            Divider().overlay(NviryaPalette.stroke).padding(.leading, 54)
+
+            settingsRowButton(
+                icon: "qrcode.viewfinder",
+                iconColor: Color.green,
+                title: "Link Another Device",
+                subtitle: "Approve QR code or NVIR pairing code",
+                subtitleAccent: false
+            ) {
+                router.path.append(AccountRoute.approveDevice)
             }
 
-            if account.sessions.isEmpty {
-                HStack {
-                    Text("No active sessions loaded")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            ForEach(account.sessions) { item in
+                Divider().overlay(NviryaPalette.stroke).padding(.leading, 54)
+                HStack(spacing: 12) {
+                    iconBadge(item.iconName, color: item.isCurrent ? Brand.accent : Color.gray)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.deviceName)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                            if item.isCurrent {
+                                Text("This Device")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Brand.accent)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Brand.accent.opacity(0.18), in: Capsule())
+                            }
+                        }
+                        Text("\(item.platform.uppercased()) · Active \(item.formattedLastActive)")
+                            .font(.caption)
+                            .foregroundStyle(NviryaPalette.inkSecondary)
+                    }
                     Spacer()
-                    Button("Refresh") {
-                        Task { await account.fetchSessions() }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(Brand.accent)
-                }
-            } else {
-                ForEach(account.sessions) { item in
-                    HStack(spacing: 12) {
-                        Image(systemName: item.iconName)
-                            .font(.title3)
-                            .foregroundStyle(item.isCurrent ? Brand.accent : Color.secondary)
-                            .frame(width: 24)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.deviceName)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Color.primary)
-                                if item.isCurrent {
-                                    Text("This Device")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Brand.accent)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Brand.accent.opacity(0.12), in: Capsule())
-                                }
-                            }
-                            Text("\(item.platform.uppercased()) · Active \(item.formattedLastActive)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    if !item.isCurrent {
+                        Button {
+                            Haptics.medium()
+                            Task { await account.revokeSession(tokenPrefix: item.tokenPrefix) }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.red.opacity(0.85))
                         }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        if !item.isCurrent {
-                            Button(role: .destructive) {
-                                Haptics.medium()
-                                Task { await account.revokeSession(tokenPrefix: item.tokenPrefix) }
-                            } label: {
-                                Label("Revoke", systemImage: "xmark.circle")
-                            }
-                        }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
         }
+        .nviryaCard(radius: 22)
     }
 
-    private var signOutSection: some View {
-        Section {
-            Button(role: .destructive) {
-                showSignOutConfirm = true
-            } label: {
-                Text("Sign Out")
-                    .font(.body.weight(.medium))
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-        }
-    }
+    private var aboutCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("ABOUT NVIRYA")
 
-    // MARK: - About Section
-
-    private var aboutSection: some View {
-        Section("About") {
-            HStack {
-                Text("Version")
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                Text(appVersionText)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+            aboutRow(label: "Version", value: appVersionText)
+            Divider().overlay(NviryaPalette.stroke).padding(.leading, 16)
 
             if let websiteURL = URL(string: "https://nvirya.com") {
                 Link(destination: websiteURL) {
-                    HStack(spacing: 6) {
-                        Text("Website")
-                            .foregroundStyle(Color.primary)
-                        Spacer()
-                        Text("nvirya.com")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
+                    aboutLinkRow(label: "Website", value: "nvirya.com")
                 }
+                Divider().overlay(NviryaPalette.stroke).padding(.leading, 16)
             }
 
             if let repoURL = URL(string: "https://github.com/Saiky988/NviryaMusic-iOS") {
                 Link(destination: repoURL) {
-                    HStack(spacing: 6) {
-                        Text("Source Code")
-                            .foregroundStyle(Color.primary)
-                        Spacer()
-                        Text("Saiky988/NviryaMusic-iOS")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
+                    aboutLinkRow(label: "Source Code", value: "Saiky988/NviryaMusic-iOS")
                 }
+                Divider().overlay(NviryaPalette.stroke).padding(.leading, 16)
             }
 
-            HStack {
-                Text("Developer")
-                    .foregroundStyle(Color.primary)
-                Spacer()
-                Text("Tuấn Khang (@Saiky988)")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            aboutRow(label: "Developer", value: "Tuấn Khang (@Saiky988)")
         }
+        .nviryaCard(radius: 22)
+    }
+
+    private var signOutButton: some View {
+        Button {
+            Haptics.medium()
+            showSignOutConfirm = true
+        } label: {
+            Text("Sign Out")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(Color.red)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(Color.red.opacity(0.24), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Helpers
+
+    private func sectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .tracking(1.1)
+            .foregroundStyle(NviryaPalette.inkMuted)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+    }
+
+    private func iconBadge(_ symbol: String, color: Color) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(color.opacity(0.18))
+                .frame(width: 34, height: 34)
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+        }
+    }
+
+    private func settingsRowButton(
+        icon: String,
+        iconColor: Color,
+        title: String,
+        subtitle: String,
+        subtitleAccent: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                iconBadge(icon, color: iconColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(subtitleAccent ? Brand.accent : NviryaPalette.inkSecondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(NviryaPalette.inkMuted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func aboutRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(Color.white)
+            Spacer()
+            Text(value)
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(NviryaPalette.inkSecondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+    }
+
+    private func aboutLinkRow(label: String, value: String) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(Color.white)
+            Spacer()
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(NviryaPalette.inkSecondary)
+                .lineLimit(1)
+            Image(systemName: "arrow.up.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(NviryaPalette.inkMuted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
     }
 
     private var syncStatusText: String {
@@ -709,7 +903,7 @@ struct AccountView: View {
     }
 }
 
-// MARK: - Native iOS Sign In / Create Account Screen (NavigationLink Push — Never Auto-Dismisses)
+// MARK: - Obsidian Dark Sign In / Create Account Screen
 
 private struct AuthFormView: View {
     private enum Field: Hashable {
@@ -746,182 +940,196 @@ private struct AuthFormView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                // Remade Nvirya Studio Auth Hero Banner
-                ZStack {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Brand.accent, Color(red: 0.07, green: 0.14, blue: 0.44)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
+        ZStack {
+            NviryaPalette.canvas.ignoresSafeArea()
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 22) {
+                    // Obsidian Studio Auth Hero
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Brand.accent, Color(red: 0.06, green: 0.12, blue: 0.36)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
                             )
-                        )
-                        .overlay(
+                            .overlay(
+                                ZStack {
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.14), lineWidth: 1.5)
+                                        .frame(width: 210, height: 210)
+                                        .offset(x: 110, y: -40)
+                                    Circle()
+                                        .fill(Color.white.opacity(0.08))
+                                        .frame(width: 120, height: 120)
+                                        .offset(x: -115, y: 50)
+                                }
+                            )
+                            .clipped()
+                            .shadow(color: Brand.accent.opacity(0.32), radius: 20, y: 10)
+
+                        VStack(spacing: 10) {
                             ZStack {
                                 Circle()
-                                    .stroke(Color.white.opacity(0.12), lineWidth: 1.5)
-                                    .frame(width: 210, height: 210)
-                                    .offset(x: 110, y: -40)
-                                Circle()
-                                    .fill(Color.white.opacity(0.08))
-                                    .frame(width: 120, height: 120)
-                                    .offset(x: -115, y: 50)
+                                    .fill(Color.white.opacity(0.18))
+                                    .frame(width: 62, height: 62)
+                                Image(systemName: isRegister ? "person.badge.plus" : "play.fill")
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundStyle(Color.white)
                             }
-                        )
-                        .clipped()
-                        .shadow(color: Brand.accent.opacity(0.28), radius: 18, y: 8)
 
-                    VStack(spacing: 10) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.white.opacity(0.18))
-                                .frame(width: 62, height: 62)
-                            Image(systemName: isRegister ? "person.badge.plus" : "waveform.circle.fill")
-                                .font(.system(size: 30, weight: .bold))
+                            Text(isRegister ? "Create Nvirya ID" : "Welcome Back")
+                                .font(.title2.weight(.heavy))
                                 .foregroundStyle(Color.white)
+
+                            Text(isRegister
+                                 ? "One account for your themes, DSP, recap & playlists."
+                                 : "Sign in to sync your themes, library & listening recap.")
+                                .font(.caption)
+                                .foregroundStyle(Color.white.opacity(0.84))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 18)
                         }
-
-                        Text(isRegister ? "Create Nvirya ID" : "Welcome to Nvirya")
-                            .font(.title2.weight(.heavy))
-                            .foregroundStyle(Color.white)
-
-                        Text(isRegister
-                             ? "One account for your themes, DSP, recap & playlists."
-                             : "Sign in to restore your themes, library & listening recap.")
-                            .font(.caption)
-                            .foregroundStyle(Color.white.opacity(0.84))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 18)
+                        .padding(.vertical, 22)
                     }
-                    .padding(.vertical, 22)
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
 
-                // Mode Switcher
-                Picker("Mode", selection: $isRegister) {
-                    Text("Sign In").tag(false)
-                    Text("Create Account").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 20)
-
-                // Native iOS Input Card
-                VStack(spacing: 14) {
-                    if isRegister {
-                        inputRow(icon: "person") {
-                            TextField("Display Name", text: $displayName)
-                                .textContentType(.name)
-                                .submitLabel(.next)
-                                .focused($focusedField, equals: .displayName)
-                                .onSubmit { focusedField = .username }
+                    // Obsidian Pill Mode Switcher
+                    HStack(spacing: 6) {
+                        modePill(title: "Sign In", active: !isRegister) {
+                            isRegister = false
+                        }
+                        modePill(title: "Create Account", active: isRegister) {
+                            isRegister = true
                         }
                     }
+                    .padding(4)
+                    .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(NviryaPalette.stroke, lineWidth: 1))
+                    .padding(.horizontal, 20)
 
-                    inputRow(icon: "at") {
-                        TextField("Username", text: $username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .textContentType(.username)
-                            .submitLabel(.next)
-                            .focused($focusedField, equals: .username)
-                            .onSubmit { focusedField = .password }
-
-                        if isRegister && !username.isEmpty {
-                            Image(systemName: isUsernameValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                .font(.subheadline)
-                                .foregroundStyle(isUsernameValid ? Color.green : Color.orange)
-                        }
-                    }
-
-                    inputRow(icon: "lock") {
-                        Group {
-                            if showPassword {
-                                TextField("Password", text: $password)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                            } else {
-                                SecureField("Password", text: $password)
+                    // Obsidian Studio Input Fields
+                    VStack(spacing: 12) {
+                        if isRegister {
+                            inputRow(icon: "person", focused: focusedField == .displayName) {
+                                TextField("Display Name", text: $displayName)
+                                    .foregroundStyle(Color.white)
+                                    .textContentType(.name)
+                                    .submitLabel(.next)
+                                    .focused($focusedField, equals: .displayName)
+                                    .onSubmit { focusedField = .username }
                             }
                         }
-                        .textContentType(isRegister ? .newPassword : .password)
-                        .submitLabel(.go)
-                        .focused($focusedField, equals: .password)
-                        .onSubmit {
-                            if canSubmit { submit() }
+
+                        inputRow(icon: "at", focused: focusedField == .username) {
+                            TextField("Username", text: $username)
+                                .foregroundStyle(Color.white)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .textContentType(.username)
+                                .submitLabel(.next)
+                                .focused($focusedField, equals: .username)
+                                .onSubmit { focusedField = .password }
+
+                            if isRegister && !username.isEmpty {
+                                Image(systemName: isUsernameValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(isUsernameValid ? Color.green : Color.orange)
+                            }
                         }
 
+                        inputRow(icon: "lock", focused: focusedField == .password) {
+                            Group {
+                                if showPassword {
+                                    TextField("Password", text: $password)
+                                        .foregroundStyle(Color.white)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                } else {
+                                    SecureField("Password", text: $password)
+                                        .foregroundStyle(Color.white)
+                                }
+                            }
+                            .textContentType(isRegister ? .newPassword : .password)
+                            .submitLabel(.go)
+                            .focused($focusedField, equals: .password)
+                            .onSubmit {
+                                if canSubmit { submit() }
+                            }
+
+                            Button {
+                                showPassword.toggle()
+                            } label: {
+                                Image(systemName: showPassword ? "eye.slash" : "eye")
+                                    .font(.subheadline)
+                                    .foregroundStyle(NviryaPalette.inkMuted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
+                    if let localError {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                            Text(localError)
+                                .font(.footnote.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                        }
+                        .foregroundStyle(Color.red)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 20)
+                    }
+
+                    // Primary Action Button
+                    VStack(spacing: 12) {
                         Button {
-                            showPassword.toggle()
+                            submit()
                         } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                if account.isBusy {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Text(isRegister ? "Create Account" : "Sign In")
+                                        .font(.headline.weight(.bold))
+                                }
+                            }
+                            .foregroundStyle(Color.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(
+                                canSubmit ? Brand.accent : Brand.accent.opacity(0.36),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
                         }
                         .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 20)
+                        .disabled(!canSubmit)
 
-                if let localError {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                        Text(localError)
-                            .font(.footnote)
-                            .multilineTextAlignment(.leading)
+                        Text(isRegister
+                             ? "No email required. Username uses 3-24 lowercase letters, numbers, underscores, or dots."
+                             : "Keep a local backup if you forget your password.")
+                            .font(.caption)
+                            .foregroundStyle(NviryaPalette.inkMuted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 12)
                     }
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 20)
                 }
-
-                // Primary Action Button
-                VStack(spacing: 12) {
-                    Button {
-                        submit()
-                    } label: {
-                        HStack(spacing: 8) {
-                            if account.isBusy {
-                                ProgressView()
-                                    .tint(.white)
-                            } else {
-                                Text(isRegister ? "Create Account" : "Sign In")
-                                    .font(.headline)
-                            }
-                        }
-                        .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(
-                            canSubmit ? Brand.accent : Brand.accent.opacity(0.38),
-                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmit)
-
-                    Text(isRegister
-                         ? "No email required. Username uses 3-24 lowercase letters, numbers, underscores, or dots."
-                         : "Keep a local backup if you forget your password.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12)
-                }
-                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
             }
-            .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle(isRegister ? "Create Account" : "Sign In")
         .navigationBarTitleDisplayMode(.inline)
+        .environment(\.colorScheme, .dark)
         .onAppear {
             isRegister = initialRegisterMode
         }
@@ -930,11 +1138,28 @@ private struct AuthFormView: View {
         }
     }
 
-    private func inputRow<Content: View>(icon: String, @ViewBuilder content: () -> Content) -> some View {
+    private func modePill(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                action()
+            }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(active ? Color.white : NviryaPalette.inkSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(active ? Brand.accent : Color.clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func inputRow<Content: View>(icon: String, focused: Bool, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(focused ? Brand.accent : NviryaPalette.inkMuted)
                 .frame(width: 20)
 
             content()
@@ -942,12 +1167,12 @@ private struct AuthFormView: View {
         .padding(.horizontal, 16)
         .frame(height: 52)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
+            NviryaPalette.surface,
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                .strokeBorder(focused ? Brand.accent : NviryaPalette.stroke, lineWidth: focused ? 1.4 : 1)
         )
     }
 
@@ -983,27 +1208,56 @@ private struct EditProfileView: View {
     @State private var localError: String?
 
     var body: some View {
-        Form {
-            Section("Profile") {
-                TextField("Display Name", text: $displayName)
-                TextField("Username", text: $username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-            }
+        ZStack {
+            NviryaPalette.canvas.ignoresSafeArea()
 
-            Section("Change Password (Optional)") {
-                SecureField("Current Password", text: $currentPassword)
-                SecureField("New Password (min 6 chars)", text: $newPassword)
-            }
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("PROFILE")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .tracking(1.1)
+                            .foregroundStyle(NviryaPalette.inkMuted)
 
-            if let localError {
-                Section {
-                    Text(localError)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        TextField("Display Name", text: $displayName)
+                            .padding(14)
+                            .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        TextField("Username", text: $username)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .padding(16)
+                    .nviryaCard(radius: 20)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("CHANGE PASSWORD (OPTIONAL)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .tracking(1.1)
+                            .foregroundStyle(NviryaPalette.inkMuted)
+
+                        SecureField("Current Password", text: $currentPassword)
+                            .padding(14)
+                            .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        SecureField("New Password (min 6 chars)", text: $newPassword)
+                            .padding(14)
+                            .background(NviryaPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .padding(16)
+                    .nviryaCard(radius: 20)
+
+                    if let localError {
+                        Text(localError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
+                .padding(18)
             }
         }
+        .environment(\.colorScheme, .dark)
         .navigationTitle("Edit Profile")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -1065,39 +1319,40 @@ private struct QuickPairReceiveView: View {
                         .frame(width: 210, height: 210)
                         .padding(16)
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: Color.black.opacity(0.10), radius: 12, y: 4)
+                        .shadow(color: Color.black.opacity(0.35), radius: 14, y: 6)
                 }
 
                 VStack(spacing: 6) {
                     Text(pairing.userCode)
                         .font(.system(size: 30, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(Color.white)
 
                     Text("Scan this QR code or enter the code on a signed-in device.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
                 }
 
                 HStack(spacing: 8) {
                     ProgressView()
+                        .tint(.white)
                         .controlSize(.small)
                     Text("Waiting for approval · \(Track.formatTime(Double(max(remainingSeconds, 0))))")
                         .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
+                .background(NviryaPalette.surface, in: Capsule())
             } else if let errorText {
                 VStack(spacing: 12) {
                     Image(systemName: "wifi.exclamationmark")
                         .font(.largeTitle)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                     Text(errorText)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NviryaPalette.inkSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
                     Button("Try Again") {
@@ -1108,12 +1363,14 @@ private struct QuickPairReceiveView: View {
                 }
             } else {
                 ProgressView("Generating pairing code...")
+                    .tint(.white)
             }
 
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(NviryaPalette.canvas.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
         .navigationTitle("Quick Pair")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { startPairingFlow() }
@@ -1200,22 +1457,25 @@ private struct ApproveDevicePairingView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Or Enter Pairing Code")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NviryaPalette.inkSecondary)
 
                 HStack(spacing: 10) {
                     TextField("NVIR-XXXX", text: $manualCode)
                         .font(.body.monospaced())
+                        .foregroundStyle(Color.white)
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
-                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(NviryaPalette.stroke, lineWidth: 1))
 
                     Button {
                         handleScannedOrEnteredCode(manualCode)
                     } label: {
                         if isProcessing {
                             ProgressView()
+                                .tint(.white)
                                 .frame(width: 86, height: 44)
                         } else {
                             Text("Continue")
@@ -1247,7 +1507,8 @@ private struct ApproveDevicePairingView: View {
 
             Spacer()
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(NviryaPalette.canvas.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
         .navigationTitle("Link Device")
         .navigationBarTitleDisplayMode(.inline)
         .alert(
@@ -1330,7 +1591,7 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .secondarySystemBackground
+        view.backgroundColor = .black
         configureCamera()
     }
 

@@ -370,76 +370,97 @@ struct IpodClassicPlayerView: View {
     }
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [palette.bodyTop, palette.bodyBottom],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+        GeometryReader { geo in
+            let W = geo.size.width
+            let H = geo.size.height
+            let isLandscape = W > H
+            let padH: CGFloat = isLandscape ? max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 24) : 22
+            let padTop: CGFloat = max(geo.safeAreaInsets.top, isLandscape ? 10 : 52)
+            let padBottom: CGFloat = max(geo.safeAreaInsets.bottom, isLandscape ? 14 : 28)
 
-            VStack(spacing: 22) {
-                // Top bar: dismiss + Studio & FX quick triggers
-                HStack {
-                    Button {
-                        Haptics.light()
-                        onClose()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.8))
-                            .frame(width: 34, height: 34)
-                            .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
+            ZStack {
+                LinearGradient(
+                    colors: [palette.bodyTop, palette.bodyBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+
+                VStack(spacing: isLandscape ? 12 : 22) {
+                    // Top bar: dismiss + Studio & FX quick triggers
+                    HStack {
+                        Button {
+                            Haptics.light()
+                            onClose()
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.8))
+                                .frame(width: 34, height: 34)
+                                .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        Text("iPod Classic")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.55) : Color.white.opacity(0.65))
+
+                        Spacer()
+
+                        HStack(spacing: 8) {
+                            Button {
+                                Haptics.light()
+                                onOpenFX()
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.85))
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                Haptics.light()
+                                onOpenStudio()
+                            } label: {
+                                Image(systemName: "paintpalette.fill")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.85))
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, padH)
+                    .padding(.top, padTop)
 
-                    Spacer()
-
-                    Text("iPod Classic")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.55) : Color.white.opacity(0.65))
-
-                    Spacer()
-
-                    HStack(spacing: 8) {
-                        Button {
-                            Haptics.light()
-                            onOpenFX()
-                        } label: {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.85))
-                                .frame(width: 34, height: 34)
-                                .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
+                    if isLandscape {
+                        HStack(spacing: 24) {
+                            lcdScreen
+                                .frame(maxWidth: .infinity)
+                            clickWheelView(wheelSize: min(H - padTop - padBottom - 56, 224))
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, padH)
+                        .padding(.bottom, padBottom)
+                    } else {
+                        // Recessed LCD Display
+                        lcdScreen
+                            .padding(.horizontal, padH)
 
-                        Button {
-                            Haptics.light()
-                            onOpenStudio()
-                        } label: {
-                            Image(systemName: "paintpalette.fill")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(theme.ipodFinish == .silver ? Color.black.opacity(0.65) : Color.white.opacity(0.85))
-                                .frame(width: 34, height: 34)
-                                .background(Color.black.opacity(theme.ipodFinish == .silver ? 0.08 : 0.30), in: Circle())
-                        }
-                        .buttonStyle(.plain)
+                        Spacer(minLength: 4)
+
+                        // Iconic Tactile Click Wheel
+                        clickWheelView(wheelSize: min(W - 80, 250))
+                            .padding(.bottom, padBottom)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 56)
-
-                // Recessed LCD Display
-                lcdScreen
-                    .padding(.horizontal, 22)
-
-                Spacer(minLength: 4)
-
-                // Iconic Tactile Click Wheel
-                clickWheel
-                    .padding(.bottom, 34)
             }
+            .frame(width: W, height: H)
+            .clipped()
         }
     }
 
@@ -628,9 +649,8 @@ struct IpodClassicPlayerView: View {
         }
     }
 
-    private var clickWheel: some View {
-        let wheelSize: CGFloat = 250
-        let centerSize: CGFloat = 86
+    private func clickWheelView(wheelSize: CGFloat) -> some View {
+        let centerSize: CGFloat = wheelSize * 0.344
 
         return ZStack {
             Circle()
@@ -769,153 +789,186 @@ struct BedsideClockPlayerView: View {
     @State private var nightDim: Bool = false
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { geo in
+            let W = geo.size.width
+            let H = geo.size.height
+            let isLandscape = W > H
+            let padH: CGFloat = isLandscape ? max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 24) : 22
+            let padTop: CGFloat = max(geo.safeAreaInsets.top, isLandscape ? 12 : 52)
+            let padBottom: CGFloat = max(geo.safeAreaInsets.bottom, isLandscape ? 16 : 30)
 
-            VStack(spacing: 24) {
-                // Top bar
-                HStack {
-                    Button {
-                        Haptics.light()
-                        onClose()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color.white.opacity(nightDim ? 0.35 : 0.72))
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: Circle())
-                    }
-                    .buttonStyle(.plain)
+            ZStack {
+                Color.black.ignoresSafeArea()
 
-                    Spacer()
-
-                    Button {
-                        Haptics.light()
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            nightDim.toggle()
+                VStack(spacing: isLandscape ? 12 : 24) {
+                    // Top bar
+                    HStack {
+                        Button {
+                            Haptics.light()
+                            onClose()
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Color.white.opacity(nightDim ? 0.35 : 0.72))
+                                .frame(width: 36, height: 36)
+                                .background(Color.white.opacity(0.08), in: Circle())
                         }
-                    } label: {
-                        Label(nightDim ? "Dim On" : "Night Dim", systemImage: nightDim ? "moon.fill" : "moon")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(nightDim ? Color.orange.opacity(0.85) : Color.white.opacity(0.75))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Color.white.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+                        .buttonStyle(.plain)
 
-                    Button {
-                        Haptics.light()
-                        onOpenStudio()
-                    } label: {
-                        Image(systemName: "paintpalette.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Color.white.opacity(nightDim ? 0.35 : 0.72))
-                            .frame(width: 36, height: 36)
-                            .background(Color.white.opacity(0.08), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 22)
-                .padding(.top, 56)
+                        Spacer()
 
-                Spacer()
-
-                // Live Clock Face (tap to cycle Big -> Minimal -> Split)
-                TimelineView(.periodic(from: .now, by: 1.0)) { context in
-                    bedsideClockFace(date: context.date)
-                }
-                .onTapGesture {
-                    Haptics.light()
-                    let all = BedsideClockStyle.allCases
-                    if let idx = all.firstIndex(of: theme.bedsideClock) {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            theme.bedsideClock = all[(idx + 1) % all.count]
-                        }
-                    }
-                }
-
-                Spacer()
-
-                // Compact Nightstand Now Playing Tile
-                if let track = player.currentTrack {
-                    VStack(spacing: 14) {
-                        HStack(spacing: 14) {
-                            ArtworkImageView(
-                                candidates: player.currentArtworkCandidates.isEmpty ? track.highResArtworkCandidates : player.currentArtworkCandidates,
-                                size: 56,
-                                cornerRadius: 12
-                            )
-                            .opacity(nightDim ? 0.55 : 1.0)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(track.title)
-                                    .font(.headline)
-                                    .foregroundStyle(Color.white.opacity(nightDim ? 0.65 : 0.96))
-                                    .lineLimit(1)
-                                Text(track.artist)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color.white.opacity(nightDim ? 0.40 : 0.62))
-                                    .lineLimit(1)
+                        Button {
+                            Haptics.light()
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                nightDim.toggle()
                             }
-                            Spacer()
+                        } label: {
+                            Label(nightDim ? "Dim On" : "Night Dim", systemImage: nightDim ? "moon.fill" : "moon")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(nightDim ? Color.orange.opacity(0.85) : Color.white.opacity(0.75))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(Color.white.opacity(0.08), in: Capsule())
                         }
+                        .buttonStyle(.plain)
 
-                        // Thin progress bar
-                        GeometryReader { geo in
-                            let frac = progress.duration > 0 ? min(1, max(0, progress.currentTime / progress.duration)) : 0
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.14))
-                                Capsule()
-                                    .fill(nightDim ? Color.orange.opacity(0.7) : Color.white.opacity(0.88))
-                                    .frame(width: max(4, geo.size.width * CGFloat(frac)))
+                        Button {
+                            Haptics.light()
+                            onOpenStudio()
+                        } label: {
+                            Image(systemName: "paintpalette.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(Color.white.opacity(nightDim ? 0.35 : 0.72))
+                                .frame(width: 36, height: 36)
+                                .background(Color.white.opacity(0.08), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, padH)
+                    .padding(.top, padTop)
+
+                    if isLandscape {
+                        HStack(spacing: 24) {
+                            TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                                bedsideClockFace(date: context.date)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .onTapGesture { cycleClockStyle() }
+
+                            if let track = player.currentTrack {
+                                bedsideTrackTile(track: track)
+                                    .frame(width: min(W * 0.44, 340))
                             }
                         }
-                        .frame(height: 3.5)
+                        .padding(.horizontal, padH)
+                        .padding(.bottom, padBottom)
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        Spacer()
 
-                        HStack(spacing: 42) {
-                            Button {
-                                Haptics.light()
-                                player.previousTrack()
-                            } label: {
-                                Image(systemName: "backward.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.white.opacity(nightDim ? 0.55 : 0.88))
-                            }
-                            .buttonStyle(.plain)
+                        TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                            bedsideClockFace(date: context.date)
+                        }
+                        .onTapGesture { cycleClockStyle() }
 
-                            Button {
-                                Haptics.light()
-                                player.togglePlayPause()
-                            } label: {
-                                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                    .font(.system(size: 46))
-                                    .foregroundStyle(nightDim ? Color.orange.opacity(0.82) : Color.white)
-                            }
-                            .buttonStyle(.plain)
+                        Spacer()
 
-                            Button {
-                                Haptics.light()
-                                player.nextTrack()
-                            } label: {
-                                Image(systemName: "forward.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(Color.white.opacity(nightDim ? 0.55 : 0.88))
-                            }
-                            .buttonStyle(.plain)
+                        if let track = player.currentTrack {
+                            bedsideTrackTile(track: track)
+                                .padding(.horizontal, padH)
+                                .padding(.bottom, padBottom)
                         }
                     }
-                    .padding(18)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
-                    )
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 34)
                 }
             }
+            .frame(width: W, height: H)
+            .clipped()
         }
+    }
+
+    private func cycleClockStyle() {
+        Haptics.light()
+        let all = BedsideClockStyle.allCases
+        if let idx = all.firstIndex(of: theme.bedsideClock) {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                theme.bedsideClock = all[(idx + 1) % all.count]
+            }
+        }
+    }
+
+    private func bedsideTrackTile(track: Track) -> some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                ArtworkImageView(
+                    candidates: player.currentArtworkCandidates.isEmpty ? track.highResArtworkCandidates : player.currentArtworkCandidates,
+                    size: 56,
+                    cornerRadius: 12
+                )
+                .opacity(nightDim ? 0.55 : 1.0)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(track.title)
+                        .font(.headline)
+                        .foregroundStyle(Color.white.opacity(nightDim ? 0.65 : 0.96))
+                        .lineLimit(1)
+                    Text(track.artist)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white.opacity(nightDim ? 0.40 : 0.62))
+                        .lineLimit(1)
+                }
+                Spacer()
+            }
+
+            // Thin progress bar
+            GeometryReader { geo in
+                let frac = progress.duration > 0 ? min(1, max(0, progress.currentTime / progress.duration)) : 0
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.14))
+                    Capsule()
+                        .fill(nightDim ? Color.orange.opacity(0.7) : Color.white.opacity(0.88))
+                        .frame(width: max(4, geo.size.width * CGFloat(frac)))
+                }
+            }
+            .frame(height: 3.5)
+
+            HStack(spacing: 42) {
+                Button {
+                    Haptics.light()
+                    player.previousTrack()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.white.opacity(nightDim ? 0.55 : 0.88))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Haptics.light()
+                    player.togglePlayPause()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(nightDim ? Color.orange.opacity(0.82) : Color.white)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Haptics.light()
+                    player.nextTrack()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.white.opacity(nightDim ? 0.55 : 0.88))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(18)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
+        )
     }
 
     @ViewBuilder

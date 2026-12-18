@@ -583,7 +583,7 @@ final class AccountManager: ObservableObject {
             guard let token = authToken else { throw AccountError.unauthorized }
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        return try await execute(req)
+        return try await execute(req, authenticated: authenticated)
     }
 
     private func requestJSON<Body: Encodable, Response: Decodable>(
@@ -605,15 +605,15 @@ final class AccountManager: ObservableObject {
             throw AccountError.encodingFailed
         }
         req.httpBody = bodyData
-        return try await execute(req)
+        return try await execute(req, authenticated: authenticated)
     }
 
-    private func execute<Response: Decodable>(_ req: URLRequest) async throws -> Response {
+    private func execute<Response: Decodable>(_ req: URLRequest, authenticated: Bool) async throws -> Response {
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else {
             throw AccountError.serverError("Invalid server response.")
         }
-        if http.statusCode == 401 {
+        if http.statusCode == 401 && authenticated {
             throw AccountError.unauthorized
         }
         guard (200...299).contains(http.statusCode) else {

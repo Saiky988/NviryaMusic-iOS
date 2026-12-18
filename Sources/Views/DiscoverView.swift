@@ -90,13 +90,10 @@ struct DiscoverView: View {
                     }
                 }
                 .padding(.top, 8)
-                .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+                .padding(.bottom, player.currentTrack != nil ? 156 : 96)
             }
             .coordinateSpace(name: "discoverScroll")
-            .overlay(alignment: .top) {
-                FloatingGlassHeaderBar(title: "Discover", isVisible: showInlineNavTitle)
-            }
-            .background(Color(uiColor: .systemBackground))
+            .background(NviryaPalette.canvas)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()

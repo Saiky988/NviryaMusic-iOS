@@ -73,7 +73,7 @@ struct SearchView: View {
 
                 contentBody
             }
-            .background(Color(uiColor: .systemBackground))
+            .background(NviryaPalette.canvas)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
@@ -333,7 +333,7 @@ struct SearchView: View {
                 }
             }
             .padding(.top, 12)
-            .padding(.bottom, player.currentTrack != nil ? 86 : 24)
+            .padding(.bottom, player.currentTrack != nil ? 156 : 96)
         }
         .scrollDismissesKeyboard(.interactively)
     }

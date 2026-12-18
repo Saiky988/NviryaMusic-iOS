@@ -88,19 +88,20 @@ struct NowPlayingOverlayHost: View {
             let safeBottom = max(screenGeo.safeAreaInsets.bottom, windowInsets.bottom)
             let isOpen = player.isShowingNowPlaying
 
-            // MiniPlayer pill geometry (floats 7pt above the 49pt native TabBar)
-            let miniH: CGFloat = 56
-            let miniW: CGFloat = max(200, W - 24)
-            let miniY: CGFloat = H - safeBottom - 56 - miniH + min(0, miniDragOffset * 0.35)
-            let miniRect = CGRect(x: 12, y: miniY, width: miniW, height: miniH)
+            let isLandscape = W > H
+            let horizSafe = max(screenGeo.safeAreaInsets.leading, screenGeo.safeAreaInsets.trailing, windowInsets.left, windowInsets.right, 12)
+
+            // MiniPlayer pill geometry (floats cleanly above the Floating Obsidian Capsule Dock)
+            let miniH: CGFloat = isLandscape ? 50 : 56
+            let miniW: CGFloat = isLandscape ? min(max(280, W - horizSafe * 2 - 24), 520) : max(200, W - 24)
+            let dockClearance: CGFloat = isLandscape ? (max(safeBottom, 8) + 58) : (max(safeBottom, 10) + 66)
+            let miniY: CGFloat = H - dockClearance - miniH + min(0, miniDragOffset * 0.35)
+            let miniRect = CGRect(x: (W - miniW) * 0.5, y: miniY, width: miniW, height: miniH)
 
             // Morphing card frame: physically expands from MiniPlayer pill -> full-screen NowPlaying
             let expandedRect = CGRect(x: 0, y: max(0, dismissDragOffset), width: W, height: H)
             let cardRect = isOpen ? expandedRect : miniRect
-            let cardCorner: CGFloat = isOpen ? (dismissDragOffset > 2 ? 38 : 0) : 16
-
-            // Single-entity artwork frame INSIDE the morphing card's local coordinate space
-            let isLandscape = W > H
+            let cardCorner: CGFloat = isOpen ? (dismissDragOffset > 2 ? 38 : 0) : 18
             let usesCustomPlayerTheme = isOpen && theme.playerStyle != .flagship
             let usesVinylCover = isOpen && theme.playerStyle == .flagship && (isLandscape || (panelMode == .artwork && (theme.coverMode == .vinylDisc || theme.coverMode == .turntable)))
             let isFullBleedActive = isOpen && theme.playerStyle == .flagship && panelMode == .artwork && theme.coverMode == .fullBleed
@@ -142,13 +143,12 @@ struct NowPlayingOverlayHost: View {
                     ZStack {
                         if !isOpen {
                             Rectangle()
-                                .fill(.ultraThinMaterial)
-                            Rectangle()
-                                .fill(
-                                    systemColorScheme == .dark
-                                        ? Color.white.opacity(0.06)
-                                        : Color.white.opacity(0.42)
-                                )
+                                .fill(Color(red: 0.09, green: 0.10, blue: 0.15).opacity(0.95))
+                            LinearGradient(
+                                colors: [Brand.accent.opacity(0.14), Color.clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
                         }
 
                         flagshipBackdrop(isOpen: isOpen)
@@ -178,10 +178,11 @@ struct NowPlayingOverlayHost: View {
                             .transition(.opacity.animation(.easeOut(duration: 0.14)))
                     }
 
-                    // Expanded NowPlaying Foreground Controls (switches cleanly across Flagship / iPod Classic / Bedside Clock)
+                    // Expanded NowPlaying Foreground Controls (strictly bounded to screen W x H so no theme can ever overflow)
                     if isOpen {
                         expandedThemeHost(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
                             .frame(width: W, height: H)
+                            .clipped()
                             .transition(.opacity)
                     }
                 }
@@ -192,8 +193,8 @@ struct NowPlayingOverlayHost: View {
                         .strokeBorder(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(systemColorScheme == .dark ? 0.24 : 0.85),
-                                    Color.primary.opacity(0.08)
+                                    Color.white.opacity(0.20),
+                                    Color.white.opacity(0.05)
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
@@ -308,12 +309,12 @@ struct NowPlayingOverlayHost: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.white)
                     .lineLimit(1)
                 if !track.artist.isEmpty {
                     Text(track.artist)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.white.opacity(0.62))
                         .lineLimit(1)
                 }
             }
@@ -325,13 +326,14 @@ struct NowPlayingOverlayHost: View {
                 Group {
                     if player.isBuffering {
                         ProgressView()
+                            .tint(.white)
                             .controlSize(.small)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                             .font(.title3)
                     }
                 }
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Color.white)
                 .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
@@ -341,7 +343,7 @@ struct NowPlayingOverlayHost: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.body)
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.white.opacity(0.88))
                     .frame(width: 34, height: 36)
             }
             .buttonStyle(.plain)
@@ -606,11 +608,21 @@ struct NowPlayingOverlayHost: View {
                 onOpenStudio: { showPlayerStudioSheet = true }
             )
             .environment(\.colorScheme, .dark)
+        case .horizonDial:
+            HorizonDialPlayerView(
+                progress: player.progress,
+                lyricState: player.lyricState,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenShare: { showLyricsShareSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
         }
     }
 
     private func flagshipLandscapeForeground(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
-        let artSide = min(H - 64, W * 0.36, 280)
+        let artSide = min(H * 0.48, W * 0.25, 196)
+        let showQueueRight = (panelMode == .queue)
         return VStack(spacing: 0) {
             HStack {
                 Button {
@@ -631,12 +643,24 @@ struct NowPlayingOverlayHost: View {
                     Button {
                         Haptics.selection()
                         withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
-                            panelMode = (panelMode == .lyrics) ? .artwork : .lyrics
+                            panelMode = showQueueRight ? .lyrics : .queue
                         }
                     } label: {
-                        Image(systemName: panelMode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
+                        Image(systemName: showQueueRight ? "list.bullet.circle.fill" : "list.bullet")
                             .font(.subheadline)
-                            .foregroundStyle(panelMode == .lyrics ? Brand.accent : Color.white.opacity(0.85))
+                            .foregroundStyle(showQueueRight ? Brand.accent : Color.white.opacity(0.85))
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.selection()
+                        showAudioFXSheet = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.subheadline)
+                            .foregroundStyle(audioFX.hasActiveEffects ? Brand.accent : Color.white.opacity(0.85))
                             .frame(width: 34, height: 34)
                             .background(Color.white.opacity(0.14), in: Circle())
                     }
@@ -656,11 +680,13 @@ struct NowPlayingOverlayHost: View {
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.top, max(safeTop, 10))
+            .padding(.top, max(safeTop, 8))
 
-            HStack(spacing: 28) {
-                // Left Pane: Artwork / Vinyl / Turntable
-                VStack {
+            HStack(spacing: 24) {
+                // Left Pane (Mochy Signature Landscape): Crisp Square Cover + Scrubber + Transport
+                VStack(spacing: 12) {
+                    Spacer(minLength: 0)
+
                     if theme.coverMode == .vinylDisc || theme.coverMode == .turntable {
                         TurntableVinylView(
                             candidates: artworkCandidates,
@@ -669,15 +695,68 @@ struct NowPlayingOverlayHost: View {
                             showTonearm: theme.coverMode == .turntable
                         )
                     } else {
-                        ArtworkImageView(candidates: artworkCandidates, size: artSide, cornerRadius: 18)
-                            .shadow(color: Color.black.opacity(0.45), radius: 22, y: 10)
+                        ArtworkImageView(candidates: artworkCandidates, size: artSide, cornerRadius: 16)
+                            .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
                     }
-                }
-                .frame(width: W * 0.42)
 
-                // Right Pane: Lyrics or Controls
-                VStack(spacing: 14) {
-                    if panelMode == .lyrics {
+                    if let track = player.currentTrack {
+                        VStack(spacing: 2) {
+                            Text(track.title)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                            Text(track.artist)
+                                .font(.caption)
+                                .foregroundStyle(Color.white.opacity(0.66))
+                                .lineLimit(1)
+                        }
+                    }
+
+                    playerScrubberView
+                        .padding(.horizontal, 4)
+
+                    HStack(spacing: 34) {
+                        Button {
+                            Haptics.light()
+                            player.previousTrack()
+                        } label: {
+                            Image(systemName: "backward.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            Haptics.medium()
+                            player.togglePlayPause()
+                        } label: {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 46, height: 42)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            Haptics.light()
+                            player.nextTrack()
+                        } label: {
+                            Image(systemName: "forward.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.white)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+                .frame(width: min(W * 0.40, 340))
+
+                // Right Pane: Kinetic Synced Lyrics by default (or Up Next Queue)
+                Group {
+                    if showQueueRight {
+                        queuePanel
+                    } else {
                         SyncedLyricsPanel(
                             lyricState: player.lyricState,
                             progress: player.progress,
@@ -693,19 +772,16 @@ struct NowPlayingOverlayHost: View {
                             },
                             onUserInteraction: {}
                         )
-                    } else {
-                        Spacer(minLength: 0)
-                        trackTitleRow
-                        playerScrubberView
-                        transportControls
-                        Spacer(minLength: 0)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             }
-            .padding(.horizontal, 28)
-            .padding(.bottom, max(safeBottom, 14))
+            .padding(.horizontal, 26)
+            .padding(.bottom, max(safeBottom, 12))
         }
+        .frame(width: W, height: H)
+        .clipped()
     }
 
     @ViewBuilder
