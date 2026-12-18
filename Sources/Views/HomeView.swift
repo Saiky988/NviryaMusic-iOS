@@ -4,187 +4,29 @@ struct HomeView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var theme: PlayerThemeStore
-    @EnvironmentObject private var audioFX: AudioFXManager
 
-    @State private var chips: [MoodChip] = []
-    @State private var selectedChipId: String?
-    @State private var sections: [BrowseSection] = []
-    @State private var continuationToken: String?
+    @State private var sections: [HomeSection] = []
+    @State private var moodChips: [MoodChip] = []
+    @State private var selectedMood: MoodChip?
     @State private var isLoading: Bool = false
-    @State private var isLoadingMore: Bool = false
     @State private var errorMessage: String?
-    @State private var navigationPath = NavigationPath()
+    @State private var hasLoadedOnce: Bool = false
+    @State private var selectedCollection: BrowseCollectionItem?
     @State private var showAccountSheet: Bool = false
-    @State private var showAudioFXSheet: Bool = false
-    @State private var showStudioSheet: Bool = false
+
+    // Mochy Gacha Hero state
+    @State private var heroPage: Int = 0
     @State private var isRollingGacha: Bool = false
-    @State private var gachaDiceAngle: Double = 0
-
-    var body: some View {
-        NavigationStack(path: $navigationPath) {
-            ZStack {
-                NviryaPalette.canvas.ignoresSafeArea()
-
-                // Subtle top studio ambient glow
-                RadialGradient(
-                    colors: [Brand.accent.opacity(0.22), Color.clear],
-                    center: .topLeading,
-                    startRadius: 20,
-                    endRadius: 340
-                )
-                .ignoresSafeArea()
-
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 24) {
-                        studioTopBar
-
-                        if selectedChipId == nil {
-                            gachaRandomPlaysCard
-                                .padding(.horizontal, 20)
-                        }
-
-                        if !chips.isEmpty {
-                            moodChipsBar
-                        }
-
-                        if !theme.speedDialTracks.isEmpty && selectedChipId == nil {
-                            speedDialSection
-                        }
-
-                        if !library.recentlyPlayed.isEmpty && selectedChipId == nil {
-                            recentlyPlayedSection
-                        }
-
-                        if isLoading && sections.isEmpty {
-                            loadingSkeleton
-                        } else if let errorMessage, sections.isEmpty {
-                            errorView(message: errorMessage)
-                        } else {
-                            ForEach(sections) { section in
-                                BrowseSectionView(section: section) { dest in
-                                    navigationPath.append(dest)
-                                }
-                            }
-
-                            if continuationToken != nil {
-                                HStack {
-                                    Spacer()
-                                    if isLoadingMore {
-                                        ProgressView()
-                                            .tint(Color.white)
-                                            .padding(.vertical, 16)
-                                    } else {
-                                        Color.clear
-                                            .frame(height: 1)
-                                            .onAppear {
-                                                Task { await loadMore() }
-                                            }
-                                    }
-                                    Spacer()
-                                }
-                            }
-                        }
-                    }
-                    .padding(.top, 8)
-                    .padding(.bottom, player.currentTrack != nil ? 156 : 96)
-                }
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showAccountSheet) {
-                AccountView()
-            }
-            .sheet(isPresented: $showAudioFXSheet) {
-                AudioFXView()
-            }
-            .sheet(isPresented: $showStudioSheet) {
-                PlayerStudioView()
-            }
-            .navigationDestination(for: BrowseDestination.self) { dest in
-                BrowseDestinationView(destination: dest)
-            }
-            .refreshable {
-                await loadHome(params: activeChipParams, force: true)
-            }
-            .task {
-                if sections.isEmpty {
-                    await loadHome(params: nil, force: false)
-                }
-            }
-        }
-    }
-
-    // MARK: - Nvirya Studio Top Bar (Zero Apple Music Chrome, Clean in Portrait & Landscape)
-
-    private var studioTopBar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Brand.accent)
-                        .frame(width: 32, height: 32)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .offset(x: 1)
-                }
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Nvirya")
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Color.white)
-                    Text("STUDIO")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .tracking(2.0)
-                        .foregroundStyle(Brand.accent)
-                }
-            }
-
-            Spacer()
-
-            Button {
-                Haptics.light()
-                showStudioSheet = true
-            } label: {
-                Image(systemName: "paintpalette.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .frame(width: 36, height: 36)
-                    .background(NviryaPalette.surfaceElevated, in: Circle())
-                    .overlay(Circle().strokeBorder(NviryaPalette.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                Haptics.light()
-                showAudioFXSheet = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(audioFX.hasActiveEffects ? Brand.accent : Color.white.opacity(0.85))
-                    .frame(width: 36, height: 36)
-                    .background(NviryaPalette.surfaceElevated, in: Circle())
-                    .overlay(Circle().strokeBorder(audioFX.hasActiveEffects ? Brand.accent.opacity(0.6) : NviryaPalette.stroke, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-
-            AccountAvatarButton {
-                showAccountSheet = true
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 6)
-    }
-
-    // MARK: - Mochy-Inspired Gacha "Random Plays" Hero Card
+    @State private var gachaPreviewTrack: Track?
 
     private var gachaPool: [Track] {
         var pool: [Track] = []
-        pool.append(contentsOf: library.favorites)
         pool.append(contentsOf: library.recentlyPlayed)
+        pool.append(contentsOf: library.favorites)
         for sec in sections {
             for item in sec.items {
-                if case .song(let track) = item.kind {
-                    pool.append(track)
+                if case .track(let t) = item.kind {
+                    pool.append(t)
                 }
             }
         }
@@ -192,133 +34,349 @@ struct HomeView: View {
         return pool.filter { seen.insert($0.id).inserted }
     }
 
-    private var gachaRandomPlaysCard: some View {
-        let previewTracks = Array(gachaPool.prefix(2))
-        return HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
+    private var activeHeroArtwork: [URL] {
+        if let preview = gachaPreviewTrack {
+            return preview.highResArtworkCandidates
+        }
+        if let first = gachaPool.first {
+            return first.highResArtworkCandidates
+        }
+        return player.currentTrack?.highResArtworkCandidates ?? []
+    }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geo in
+                let isLandscape = geo.size.width > geo.size.height
+                let safeTop = geo.safeAreaInsets.top
+
+                ZStack(alignment: .top) {
+                    Color.black.ignoresSafeArea()
+
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 26) {
+                            // 1:1 Mochy Full-Bleed Edge-to-Edge Hero Carousel (Zero Box Borders!)
+                            mochyHeroCarousel(width: geo.size.width, safeTop: safeTop, isLandscape: isLandscape)
+
+                            if !moodChips.isEmpty {
+                                moodChipRow
+                            }
+
+                            if !library.recentlyPlayed.isEmpty && selectedMood == nil {
+                                recentlyPlayedShelf
+                            }
+
+                            if isLoading && sections.isEmpty {
+                                VStack(spacing: 12) {
+                                    ProgressView()
+                                        .tint(.white)
+                                        .scaleEffect(1.05)
+                                    Text("Loading your feed...")
+                                        .font(.subheadline)
+                                        .foregroundStyle(NviryaPalette.inkMuted)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 60)
+                            } else if let err = errorMessage, sections.isEmpty {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "wifi.slash")
+                                        .font(.title)
+                                        .foregroundStyle(NviryaPalette.inkMuted)
+                                    Text(err)
+                                        .font(.subheadline)
+                                        .foregroundStyle(NviryaPalette.inkSecondary)
+                                        .multilineTextAlignment(.center)
+                                    Button("Try Again") {
+                                        Task { await loadFeed(force: true) }
+                                    }
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.black)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 9)
+                                    .background(Color.white, in: Capsule())
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 50)
+                                .padding(.horizontal, 32)
+                            } else {
+                                ForEach(sections) { section in
+                                    homeSectionView(section)
+                                }
+                            }
+                        }
+                        .padding(.bottom, player.currentTrack != nil ? (isLandscape ? 124 : 152) : (isLandscape ? 72 : 96))
+                    }
+                    .ignoresSafeArea(edges: .top)
+                    .refreshable {
+                        await loadFeed(force: true)
+                    }
+
+                    // Minimal Floating Mochy Header (User's Real NviryaMark Left + Settings Avatar Right)
+                    HStack {
+                        NviryaMarkView(size: 30)
+                        Spacer()
+                        AccountAvatarButton {
+                            showAccountSheet = true
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, max(safeTop, isLandscape ? 10 : 48) + 4)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $selectedCollection) { item in
+                CollectionDetailView(item: item)
+            }
+            .sheet(isPresented: $showAccountSheet) {
+                AccountView()
+            }
+            .task {
+                if !hasLoadedOnce {
+                    hasLoadedOnce = true
+                    await loadFeed(force: false)
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    // MARK: - 1:1 Mochy Full-Bleed Hero Carousel (Gacha Random Plays + Speed Dial)
+
+    private func mochyHeroCarousel(width: CGFloat, safeTop: CGFloat, isLandscape: Bool) -> some View {
+        let heroHeight: CGFloat = isLandscape ? 236 : 368
+
+        return ZStack(alignment: .bottom) {
+            TabView(selection: $heroPage) {
+                gachaHeroPage(width: width, height: heroHeight, safeTop: safeTop, isLandscape: isLandscape)
+                    .tag(0)
+
+                if !theme.speedDialTracks.isEmpty {
+                    speedDialHeroPage(width: width, height: heroHeight, safeTop: safeTop, isLandscape: isLandscape)
+                        .tag(1)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(width: width, height: heroHeight)
+
+            // Minimal page dots when Speed Dial has pinned songs
+            if !theme.speedDialTracks.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(0..<2, id: \.self) { idx in
+                        Capsule()
+                            .fill(heroPage == idx ? Color.white : Color.white.opacity(0.32))
+                            .frame(width: heroPage == idx ? 16 : 6, height: 5)
+                            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: heroPage)
+                    }
+                }
+                .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private func gachaHeroPage(width: CGFloat, height: CGFloat, safeTop: CGFloat, isLandscape: Bool) -> some View {
+        let rightCovers = Array(gachaPool.prefix(4))
+
+        return ZStack(alignment: .bottomLeading) {
+            // Full-bleed blurred ambient artwork fading seamlessly into pure black #000000
+            ArtworkImageView(candidates: activeHeroArtwork, size: nil, cornerRadius: 0)
+                .frame(width: width, height: height)
+                .blur(radius: 36)
+                .saturation(1.15)
+                .overlay(
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(0.28),
+                            Color.black.opacity(0.50),
+                            Color.black.opacity(0.92),
+                            Color.black
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .clipped()
+
+            // Right-side stacked translucent cover tiles (exact Mochy Gacha visual)
+            if !rightCovers.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(Array(rightCovers.prefix(2).enumerated()), id: \.offset) { idx, tr in
+                        ArtworkImageView(
+                            candidates: tr.highResArtworkCandidates,
+                            size: isLandscape ? 92 : 136,
+                            cornerRadius: 20
+                        )
+                        .opacity(isRollingGacha ? 0.92 : 0.72)
+                        .scaleEffect(isRollingGacha ? (idx == 0 ? 1.04 : 0.96) : 1.0)
+                        .animation(.easeInOut(duration: 0.16), value: gachaPreviewTrack?.id)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.trailing, -22)
+                .padding(.top, max(safeTop, 28) + 12)
+                .mask(
+                    LinearGradient(
+                        colors: [Color.black, Color.black, Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .allowsHitTesting(false)
+            }
+
+            // Left-side Mochy Gacha Typography + Tilted Play Icon + Dice Pill Button
+            VStack(alignment: .leading, spacing: isLandscape ? 8 : 12) {
+                Spacer(minLength: max(safeTop, 36) + 32)
+
+                // Soft tilted rounded play emblem (Mochy signature)
+                Image(systemName: "play.fill")
+                    .font(.system(size: isLandscape ? 36 : 48, weight: .bold))
+                    .foregroundStyle(Color(red: 0.95, green: 0.49, blue: 0.51).opacity(0.92))
+                    .rotationEffect(.degrees(-8))
+                    .scaleEffect(isRollingGacha ? 1.12 : 1.0)
+                    .animation(.spring(response: 0.30, dampingFraction: 0.65), value: isRollingGacha)
+                    .padding(.bottom, isLandscape ? 2 : 8)
+
+                VStack(alignment: .leading, spacing: 2) {
                     Text("Gacha here!")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.white.opacity(0.68))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.white.opacity(0.76))
+
                     Text("Random plays")
-                        .font(.system(size: 24, weight: .heavy, design: .rounded))
+                        .font(.system(size: isLandscape ? 24 : 30, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
 
                 Button {
-                    rollGachaTrack()
+                    triggerGachaRoll()
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "die.face.5.fill")
                             .font(.subheadline.weight(.bold))
-                            .rotationEffect(.degrees(gachaDiceAngle))
-                        Text(isRollingGacha ? "Rolling..." : "Roll a track")
+                            .rotationEffect(.degrees(isRollingGacha ? 360 : 0))
+                            .animation(
+                                isRollingGacha
+                                    ? .linear(duration: 0.35).repeatForever(autoreverses: false)
+                                    : .default,
+                                value: isRollingGacha
+                            )
+                        Text(isRollingGacha ? "rolling!!" : "Roll a track")
                             .font(.subheadline.weight(.bold))
                     }
                     .foregroundStyle(Color.black)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(Color.white, in: Capsule())
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(Color.white.opacity(0.86), in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .disabled(isRollingGacha || gachaPool.isEmpty)
             }
-
-            Spacer(minLength: 8)
-
-            ZStack {
-                if previewTracks.count >= 2 {
-                    ArtworkImageView(candidates: previewTracks[1].highResArtworkCandidates, size: 74, cornerRadius: 14)
-                        .rotationEffect(.degrees(10))
-                        .offset(x: 14, y: 6)
-                        .opacity(0.75)
-                }
-                if let first = previewTracks.first {
-                    ArtworkImageView(candidates: first.highResArtworkCandidates, size: 84, cornerRadius: 16)
-                        .rotationEffect(.degrees(-5))
-                        .shadow(color: Color.black.opacity(0.45), radius: 12, y: 6)
-                } else {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Brand.accent.opacity(0.30))
-                        .frame(width: 80, height: 80)
-                        .overlay(
-                            Image(systemName: "play.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color.white)
-                        )
-                }
-            }
-            .frame(width: 104, height: 92)
+            .padding(.horizontal, 22)
+            .padding(.bottom, 22)
         }
-        .padding(18)
+        .frame(width: width, height: height)
+        .clipped()
+    }
+
+    private func speedDialHeroPage(width: CGFloat, height: CGFloat, safeTop: CGFloat, isLandscape: Bool) -> some View {
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 10), count: isLandscape ? 5 : 3)
+        let tileSize: CGFloat = isLandscape ? 72 : 82
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Spacer(minLength: max(safeTop, 36) + 38)
+            Text("Speed Dial")
+                .font(.title2.weight(.heavy))
+                .foregroundStyle(Color.white)
+
+            LazyVGrid(columns: cols, spacing: 10) {
+                ForEach(theme.speedDialTracks.prefix(isLandscape ? 5 : 6)) { item in
+                    Button {
+                        Haptics.light()
+                        let tr = Track(
+                            id: item.id,
+                            title: item.title,
+                            artist: item.artist,
+                            album: nil,
+                            durationText: nil,
+                            artworkURL: item.artworkURL.flatMap { URL(string: $0) }
+                        )
+                        player.play(track: tr, in: [tr])
+                    } label: {
+                        ArtworkImageView(
+                            candidates: item.artworkURL.flatMap { URL(string: $0) }.map { [$0] } ?? [],
+                            size: tileSize,
+                            cornerRadius: 16
+                        )
+                        .overlay(
+                            VStack {
+                                Spacer()
+                                Text(item.title)
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color.white)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .frame(maxWidth: .infinity)
+                                    .background(Color.black.opacity(0.55))
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Spacer(minLength: 16)
+        }
+        .padding(.horizontal, 22)
+        .frame(width: width, height: height)
         .background(
             LinearGradient(
-                colors: [
-                    Color(red: 0.12, green: 0.15, blue: 0.28),
-                    Color(red: 0.08, green: 0.09, blue: 0.14)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                colors: [Color(white: 0.12), Color.black],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         )
     }
 
-    private func rollGachaTrack() {
+    private func triggerGachaRoll() {
         let pool = gachaPool
-        guard !pool.isEmpty else { return }
+        guard !pool.isEmpty, !isRollingGacha else { return }
         Haptics.medium()
         isRollingGacha = true
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) {
-            gachaDiceAngle += 360
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-            isRollingGacha = false
-            if let picked = pool.randomElement() {
-                player.play(track: picked, inQueue: pool.shuffled())
+
+        Task {
+            for _ in 0..<6 {
+                gachaPreviewTrack = pool.randomElement()
+                Haptics.selection()
+                try? await Task.sleep(nanoseconds: 95_000_000)
             }
+            let winner = pool.randomElement() ?? pool[0]
+            gachaPreviewTrack = winner
+            isRollingGacha = false
+            Haptics.medium()
+            player.play(track: winner, in: pool)
         }
     }
 
-    // MARK: - Mood Chips
+    // MARK: - Mood Chips (Monochrome Mochy Pills)
 
-    private var activeChipParams: String? {
-        chips.first(where: { $0.id == selectedChipId })?.params
-    }
-
-    private var moodChipsBar: some View {
+    private var moodChipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(chips) { chip in
-                    let isSelected = selectedChipId == chip.id
+                ForEach(moodChips) { chip in
+                    let isSelected = selectedMood?.id == chip.id
                     Button {
                         Haptics.selection()
-                        if isSelected {
-                            selectedChipId = nil
-                            Task { await loadHome(params: nil, force: true) }
-                        } else {
-                            selectedChipId = chip.id
-                            Task { await loadHome(params: chip.params, force: true) }
-                        }
+                        Task { await toggleMood(chip) }
                     } label: {
                         Text(chip.title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.82))
+                            .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.88))
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 9)
                             .background(
-                                isSelected ? Brand.accent : NviryaPalette.surfaceElevated,
+                                isSelected ? Color.white : NviryaPalette.surface,
                                 in: Capsule()
                             )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(isSelected ? Color.clear : NviryaPalette.stroke, lineWidth: 1)
-                            )
                     }
                     .buttonStyle(.plain)
                 }
@@ -327,71 +385,14 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Speed Dial Section
+    // MARK: - Recently Played Shelf (1:1 Mochy Rounded-20 Cards + Waveform Badge)
 
-    private var speedDialSection: some View {
+    private var recentlyPlayedShelf: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Speed Dial", systemImage: "pin.fill")
-                    .font(.title3.bold())
-                    .foregroundStyle(Color.white)
-                Spacer()
-                Text("\(theme.speedDialTracks.count)/9")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(NviryaPalette.inkSecondary)
-            }
-            .padding(.horizontal, 20)
-
-            LazyVGrid(
-                columns: [
-                    GridItem(.adaptive(minimum: 100, maximum: 140), spacing: 12)
-                ],
-                spacing: 12
-            ) {
-                ForEach(theme.speedDialTracks) { track in
-                    Button {
-                        Haptics.light()
-                        player.play(track: track, inQueue: theme.speedDialTracks)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ArtworkImageView(
-                                candidates: track.highResArtworkCandidates,
-                                cornerRadius: 12
-                            )
-                            .aspectRatio(1, contentMode: .fit)
-                            Text(track.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.white)
-                                .lineLimit(1)
-                            Text(track.artist)
-                                .font(.caption2)
-                                .foregroundStyle(NviryaPalette.inkSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            theme.toggleSpeedDial(track)
-                        } label: {
-                            Label("Unpin from Speed Dial", systemImage: "pin.slash")
-                        }
-                    }
-                }
-            }
-            .padding(.horizontal, 20)
-        }
-    }
-
-    // MARK: - Recently Played Shelf
-
-    private var recentlyPlayedSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 6) {
                 Text("Recently Played")
-                    .font(.title3.bold())
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color.white)
-                Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(NviryaPalette.inkMuted)
@@ -404,41 +405,43 @@ struct HomeView: View {
                         let isCurrent = player.currentTrack?.id == track.id
                         Button {
                             Haptics.light()
-                            player.play(track: track, inQueue: library.recentlyPlayed)
+                            player.play(track: track, in: library.recentlyPlayed)
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 7) {
                                 ZStack(alignment: .bottomTrailing) {
                                     ArtworkImageView(
                                         candidates: track.highResArtworkCandidates,
-                                        size: 146,
-                                        cornerRadius: 16
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                            .strokeBorder(isCurrent ? Brand.accent : Color.white.opacity(0.08), lineWidth: isCurrent ? 2 : 1)
+                                        size: 152,
+                                        cornerRadius: 22
                                     )
 
                                     if isCurrent {
                                         Image(systemName: "waveform")
-                                            .font(.caption2.weight(.bold))
+                                            .font(.caption.weight(.bold))
                                             .foregroundStyle(Color.white)
-                                            .padding(6)
-                                            .background(Brand.accent, in: Circle())
-                                            .padding(8)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 5)
+                                            .background(Color.black.opacity(0.68), in: Capsule())
+                                            .padding(10)
                                     }
                                 }
+
                                 Text(track.title)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(isCurrent ? Brand.accent : Color.white)
+                                    .foregroundStyle(Color.white)
                                     .lineLimit(1)
+
                                 Text(track.artist)
                                     .font(.caption)
                                     .foregroundStyle(NviryaPalette.inkSecondary)
                                     .lineLimit(1)
                             }
-                            .frame(width: 146)
+                            .frame(width: 152, alignment: .leading)
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            TrackContextMenu(track: track)
+                        }
                     }
                 }
                 .padding(.horizontal, 20)
@@ -446,91 +449,154 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Loading & Error States
+    // MARK: - Dynamic Home Sections
 
-    private func errorView(message: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 34, weight: .light))
-                .foregroundStyle(NviryaPalette.inkSecondary)
-            Text("Unable to load Home")
-                .font(.headline)
+    @ViewBuilder
+    private func homeSectionView(_ section: HomeSection) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(section.title)
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color.white)
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(NviryaPalette.inkSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Button("Try Again") {
-                Task { await loadHome(params: activeChipParams, force: true) }
+                .padding(.horizontal, 20)
+
+            if section.layout == .trackList {
+                trackColumnShelf(section)
+            } else {
+                cardShelf(section)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Brand.accent)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 48)
     }
 
-    private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: 26) {
-            ForEach(0..<2, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 12) {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 150, height: 22)
-                        .padding(.horizontal, 20)
+    private func trackColumnShelf(_ section: HomeSection) -> some View {
+        let tracks: [Track] = section.items.compactMap { item in
+            if case .track(let t) = item.kind { return t }
+            return nil
+        }
+        let columns = stride(from: 0, to: tracks.count, by: 4).map { idx in
+            Array(tracks[idx..<min(idx + 4, tracks.count)])
+        }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 14) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color.white.opacity(0.07))
-                                        .frame(width: 146, height: 146)
-                                    RoundedRectangle(cornerRadius: 4)
-                                        .fill(Color.white.opacity(0.06))
-                                        .frame(width: 112, height: 13)
-                                }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 16) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { _, group in
+                    VStack(spacing: 4) {
+                        ForEach(group) { track in
+                            TrackRowView(
+                                track: track,
+                                isPlaying: player.currentTrack?.id == track.id
+                            ) {
+                                player.play(track: track, in: tracks)
                             }
                         }
-                        .padding(.horizontal, 20)
                     }
+                    .frame(width: 312)
                 }
             }
+            .padding(.horizontal, 20)
         }
-        .redacted(reason: .placeholder)
     }
 
-    private func loadHome(params: String?, force: Bool) async {
-        guard !isLoading else { return }
-        if !force && !sections.isEmpty { return }
+    private func cardShelf(_ section: HomeSection) -> some View {
+        let shelfTracks: [Track] = section.items.compactMap {
+            if case .track(let t) = $0.kind { return t }
+            return nil
+        }
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(section.items) { item in
+                    let isArtist: Bool = {
+                        if case .artist = item.kind { return true }
+                        return false
+                    }()
+
+                    Button {
+                        Haptics.light()
+                        handleItemTap(item, shelfTracks: shelfTracks)
+                    } label: {
+                        VStack(alignment: isArtist ? .center : .leading, spacing: 7) {
+                            ArtworkImageView(
+                                candidates: item.artworkCandidates,
+                                size: 152,
+                                cornerRadius: isArtist ? 76 : 20
+                            )
+
+                            Text(item.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(isArtist ? .center : .leading)
+
+                            if !item.subtitle.isEmpty {
+                                Text(item.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(NviryaPalette.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(width: 152, alignment: isArtist ? .center : .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func handleItemTap(_ item: HomeFeedItem, shelfTracks: [Track]) {
+        switch item.kind {
+        case .track(let track):
+            player.play(track: track, in: shelfTracks.isEmpty ? [track] : shelfTracks)
+        case .album(let browseId):
+            selectedCollection = BrowseCollectionItem(
+                browseId: browseId,
+                title: item.title,
+                subtitle: item.subtitle,
+                artworkURL: item.artworkURL,
+                kind: .album
+            )
+        case .playlist(let browseId):
+            selectedCollection = BrowseCollectionItem(
+                browseId: browseId,
+                title: item.title,
+                subtitle: item.subtitle,
+                artworkURL: item.artworkURL,
+                kind: .playlist
+            )
+        case .artist(let browseId):
+            selectedCollection = BrowseCollectionItem(
+                browseId: browseId,
+                title: item.title,
+                subtitle: item.subtitle,
+                artworkURL: item.artworkURL,
+                kind: .artist
+            )
+        }
+    }
+
+    // MARK: - Feed Loading
+
+    private func loadFeed(force: Bool) async {
         isLoading = true
         errorMessage = nil
         do {
-            let feed = try await InnerTubeService.shared.fetchHomeFeed(params: params)
-            if params == nil && !feed.chips.isEmpty {
-                chips = feed.chips
-            }
+            let feed = try await InnerTubeClient.shared.fetchHomeFeed(params: selectedMood?.params)
             sections = feed.sections
-            continuationToken = feed.continuation
+            if !feed.moodChips.isEmpty && selectedMood == nil {
+                moodChips = feed.moodChips
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = "Could not load home feed. Pull down to retry."
         }
         isLoading = false
     }
 
-    private func loadMore() async {
-        guard !isLoadingMore, let token = continuationToken else { return }
-        isLoadingMore = true
-        do {
-            let more = try await InnerTubeService.shared.fetchHomeFeed(continuation: token)
-            let existingIds = Set(sections.map(\.id))
-            let newSections = more.sections.filter { !existingIds.contains($0.id) }
-            sections.append(contentsOf: newSections)
-            continuationToken = more.continuation
-        } catch {
-            continuationToken = nil
+    private func toggleMood(_ chip: MoodChip) async {
+        if selectedMood?.id == chip.id {
+            selectedMood = nil
+        } else {
+            selectedMood = chip
         }
-        isLoadingMore = false
+        await loadFeed(force: true)
     }
 }

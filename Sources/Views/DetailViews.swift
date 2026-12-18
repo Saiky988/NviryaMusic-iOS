@@ -590,7 +590,7 @@ struct AlbumDetailView: View {
             }
             .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -780,7 +780,7 @@ struct ArtistDetailView: View {
             }
             .padding(.bottom, player.currentTrack != nil ? 96 : 32)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -956,7 +956,7 @@ struct ArtistDetailView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
+                NviryaPalette.surface,
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
         }
@@ -1021,7 +1021,7 @@ struct CategoryDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, player.currentTrack != nil ? 86 : 24)
         }
-        .background(Color(uiColor: .systemBackground))
+        .background(Color.black)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .task {

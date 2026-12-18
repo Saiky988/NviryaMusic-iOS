@@ -1,11 +1,12 @@
 import Foundation
 import SwiftUI
 
-// MARK: - Mochy-Inspired Native iOS Player Themes & Studio Options
+// MARK: - Complete Mochy Player Themes & Lyrics Styles
 
 enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     case flagship
     case horizonDial
+    case turntable
     case poster
     case timeline
     case lyricsFocus
@@ -18,25 +19,27 @@ enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .flagship: return "Flagship"
-        case .horizonDial: return "Horizon Dial"
+        case .horizonDial: return "Cover Ring"
+        case .turntable: return "Turntable"
         case .poster: return "Poster"
         case .timeline: return "Timeline"
-        case .lyricsFocus: return "Lyrics Focus"
-        case .ipod: return "iPod Classic"
-        case .bedside: return "Bedside Clock"
+        case .lyricsFocus: return "Lyrics"
+        case .ipod: return "iPod"
+        case .bedside: return "Bedside"
         case .bedsideTiles: return "Bedside Tiles"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .flagship: return "Fluid glass, vinyl & turntable"
-        case .horizonDial: return "Curved art horizon, radial dial & kinetic lyrics"
-        case .poster: return "Full-bleed editorial poster & bold type"
-        case .timeline: return "Time-coded ruler & studio deck"
-        case .lyricsFocus: return "Kinetic synced lyrics front & center"
-        case .ipod: return "Metallic click wheel & LCD"
-        case .bedside: return "OLED nightstand clock"
+        case .flagship: return "Frosted cover fade, ambient backdrop & kinetic lyrics"
+        case .horizonDial: return "Circular cover rim with live beat visualizer & curved seek arc"
+        case .turntable: return "Full-size vinyl platter with articulated tonearm"
+        case .poster: return "Full-bleed editorial artwork & bold typography"
+        case .timeline: return "Time-coded moving ruler & studio transport"
+        case .lyricsFocus: return "Kinetic synced lyrics front and center"
+        case .ipod: return "Classic metallic click wheel & recessed LCD"
+        case .bedside: return "Pure black OLED nightstand clock"
         case .bedsideTiles: return "Modular OLED StandBy Bento tiles"
         }
     }
@@ -44,13 +47,44 @@ enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     var icon: String {
         switch self {
         case .flagship: return "sparkles.rectangle.stack"
-        case .horizonDial: return "dial.high.fill"
+        case .horizonDial: return "waveform.circle"
+        case .turntable: return "record.circle"
         case .poster: return "photo.artframe"
         case .timeline: return "ruler"
-        case .lyricsFocus: return "quote.bubble.fill"
+        case .lyricsFocus: return "quote.bubble"
         case .ipod: return "ipod"
-        case .bedside: return "bed.double.fill"
-        case .bedsideTiles: return "square.grid.2x2.fill"
+        case .bedside: return "bed.double"
+        case .bedsideTiles: return "square.grid.2x2"
+        }
+    }
+}
+
+enum LyricsAnimationMode: String, CaseIterable, Identifiable, Codable {
+    case mochyMotion
+    case appleFocus
+    case karaokeGlow
+    case metroBold
+    case fadeMinimal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .mochyMotion: return "Mochy Motion"
+        case .appleFocus: return "Apple Focus"
+        case .karaokeGlow: return "Karaoke Glow"
+        case .metroBold: return "Metro Bold"
+        case .fadeMinimal: return "Fade"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .mochyMotion: return "Lines rise cleanly with soft glow & interlude dots"
+        case .appleFocus: return "Depth blur on inactive lines with smooth scale"
+        case .karaokeGlow: return "Bright highlight sweep across the active line"
+        case .metroBold: return "Editorial high-contrast oversized typography"
+        case .fadeMinimal: return "Calm opacity transition without blur"
         }
     }
 }
@@ -92,10 +126,10 @@ enum PlayerBackgroundMode: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .ambientBlur: return "Ambient Blur"
-        case .coverGradient: return "Cover Tint"
-        case .darkGradient: return "Graphite"
-        case .oledBlack: return "OLED Black"
+        case .ambientBlur: return "Ambient"
+        case .coverGradient: return "Cover Gradient"
+        case .darkGradient: return "Dark Solid"
+        case .oledBlack: return "Pure Black"
         }
     }
 }
@@ -109,9 +143,9 @@ enum SeekBarVisualStyle: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .classic: return "Classic"
+        case .classic: return "Default"
         case .wavy: return "Wavy"
-        case .plain: return "Plain"
+        case .plain: return "Slim"
         }
     }
 }
@@ -126,10 +160,10 @@ enum IpodFinish: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
-        case .silver: return "Silver"
-        case .black: return "Space Black"
-        case .u2: return "U2 Edition"
-        case .trueDark: return "True Dark"
+        case .silver: return "Classic Silver"
+        case .black: return "Midnight Black"
+        case .u2: return "U2 Red Wheel"
+        case .trueDark: return "True OLED Dark"
         }
     }
 }
@@ -150,163 +184,207 @@ enum BedsideClockStyle: String, CaseIterable, Identifiable, Codable {
     }
 }
 
-// MARK: - Cloud-Syncable Preferences Payload
-
-struct SyncablePlayerPreferences: Codable {
-    var playerStyle: String
-    var coverMode: String
-    var backgroundMode: String
-    var seekBarStyle: String
-    var ipodFinish: String
-    var bedsideClock: String
-    var transportFadeEnabled: Bool
-    var lyricsGlobalOffset: Double
-    var speedDialTracks: [Track]
+struct SpeedDialTrack: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artist: String
+    let artworkURL: String?
 }
-
-// MARK: - PlayerThemeStore
 
 @MainActor
 final class PlayerThemeStore: ObservableObject {
-    @Published var playerStyle: PlayerStyleMode = .flagship { didSet { persist() } }
-    @Published var coverMode: PlayerCoverMode = .fullBleed { didSet { persist() } }
-    @Published var backgroundMode: PlayerBackgroundMode = .ambientBlur { didSet { persist() } }
-    @Published var seekBarStyle: SeekBarVisualStyle = .classic { didSet { persist() } }
-    @Published var ipodFinish: IpodFinish = .silver { didSet { persist() } }
-    @Published var bedsideClock: BedsideClockStyle = .big { didSet { persist() } }
-    @Published var transportFadeEnabled: Bool = true { didSet { persist() } }
-    @Published var lyricsGlobalOffset: Double = 0.0 { didSet { persist() } } // -5.0 ... +5.0 seconds
-    @Published var trackLyricsOffsets: [String: Double] = [:] { didSet { persist() } }
-    @Published var speedDialTracks: [Track] = [] { didSet { persist() } }
+    static let shared = PlayerThemeStore()
 
-    var onPreferencesChanged: (() -> Void)?
-
-    private var isRestoring = false
-    private let defaultsKey = "nvirya_player_theme_store_v1"
-
-    init() {
-        restore()
+    @Published var playerStyle: PlayerStyleMode {
+        didSet { save() }
+    }
+    @Published var lyricsStyle: LyricsAnimationMode {
+        didSet { save() }
+    }
+    @Published var coverMode: PlayerCoverMode {
+        didSet { save() }
+    }
+    @Published var backgroundMode: PlayerBackgroundMode {
+        didSet { save() }
+    }
+    @Published var seekBarStyle: SeekBarVisualStyle {
+        didSet { save() }
+    }
+    @Published var ipodFinish: IpodFinish {
+        didSet { save() }
+    }
+    @Published var bedsideClock: BedsideClockStyle {
+        didSet { save() }
+    }
+    @Published var transportFadeEnabled: Bool {
+        didSet { save() }
+    }
+    @Published var beatVisualizerEnabled: Bool {
+        didSet { save() }
+    }
+    @Published var launchIntroEnabled: Bool {
+        didSet { save() }
+    }
+    @Published var lyricsCentered: Bool {
+        didSet { save() }
+    }
+    @Published var lyricsInterludeDots: Bool {
+        didSet { save() }
+    }
+    @Published var lyricsFontScale: Double {
+        didSet { save() }
+    }
+    @Published var globalLyricsOffset: Double {
+        didSet { save() }
+    }
+    @Published var trackLyricsOffsets: [String: Double] {
+        didSet { save() }
+    }
+    @Published var speedDialTracks: [SpeedDialTrack] {
+        didSet { save() }
     }
 
-    func lyricsOffset(for trackId: String?) -> Double {
-        guard let trackId, let specific = trackLyricsOffsets[trackId] else {
-            return lyricsGlobalOffset
+    private let storageKey = "nvirya_player_theme_studio_v2"
+
+    private struct Snapshot: Codable {
+        var playerStyle: PlayerStyleMode
+        var lyricsStyle: LyricsAnimationMode?
+        var coverMode: PlayerCoverMode
+        var backgroundMode: PlayerBackgroundMode
+        var seekBarStyle: SeekBarVisualStyle
+        var ipodFinish: IpodFinish
+        var bedsideClock: BedsideClockStyle
+        var transportFadeEnabled: Bool
+        var beatVisualizerEnabled: Bool?
+        var launchIntroEnabled: Bool?
+        var lyricsCentered: Bool?
+        var lyricsInterludeDots: Bool?
+        var lyricsFontScale: Double?
+        var globalLyricsOffset: Double
+        var trackLyricsOffsets: [String: Double]
+        var speedDialTracks: [SpeedDialTrack]
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            self.playerStyle = snap.playerStyle
+            self.lyricsStyle = snap.lyricsStyle ?? .mochyMotion
+            self.coverMode = snap.coverMode
+            self.backgroundMode = snap.backgroundMode
+            self.seekBarStyle = snap.seekBarStyle
+            self.ipodFinish = snap.ipodFinish
+            self.bedsideClock = snap.bedsideClock
+            self.transportFadeEnabled = snap.transportFadeEnabled
+            self.beatVisualizerEnabled = snap.beatVisualizerEnabled ?? true
+            self.launchIntroEnabled = snap.launchIntroEnabled ?? true
+            self.lyricsCentered = snap.lyricsCentered ?? false
+            self.lyricsInterludeDots = snap.lyricsInterludeDots ?? true
+            self.lyricsFontScale = snap.lyricsFontScale ?? 1.0
+            self.globalLyricsOffset = snap.globalLyricsOffset
+            self.trackLyricsOffsets = snap.trackLyricsOffsets
+            self.speedDialTracks = snap.speedDialTracks
+        } else {
+            self.playerStyle = .flagship
+            self.lyricsStyle = .mochyMotion
+            self.coverMode = .fullBleed
+            self.backgroundMode = .ambientBlur
+            self.seekBarStyle = .wavy
+            self.ipodFinish = .silver
+            self.bedsideClock = .big
+            self.transportFadeEnabled = true
+            self.beatVisualizerEnabled = true
+            self.launchIntroEnabled = true
+            self.lyricsCentered = false
+            self.lyricsInterludeDots = true
+            self.lyricsFontScale = 1.0
+            self.globalLyricsOffset = 0
+            self.trackLyricsOffsets = [:]
+            self.speedDialTracks = []
         }
-        return specific
     }
 
-    func setLyricsOffset(_ offset: Double, for trackId: String?) {
-        let clamped = max(-5.0, min(5.0, (offset * 10.0).rounded() / 10.0))
-        if let trackId {
-            if abs(clamped) < 0.05 {
-                trackLyricsOffsets.removeValue(forKey: trackId)
+    func lyricsOffset(for trackID: String?) -> Double {
+        if let id = trackID, let specific = trackLyricsOffsets[id] {
+            return specific
+        }
+        return globalLyricsOffset
+    }
+
+    func setLyricsOffset(_ value: Double, for trackID: String?) {
+        let clamped = max(-5.0, min(5.0, (value * 10).rounded() / 10))
+        if let id = trackID {
+            if abs(clamped) < 0.01 {
+                trackLyricsOffsets.removeValue(forKey: id)
             } else {
-                trackLyricsOffsets[trackId] = clamped
+                trackLyricsOffsets[id] = clamped
             }
         } else {
-            lyricsGlobalOffset = clamped
+            globalLyricsOffset = clamped
         }
     }
 
-    func isPinnedToSpeedDial(_ track: Track) -> Bool {
-        speedDialTracks.contains(where: { $0.id == track.id })
+    func isPinnedToSpeedDial(_ trackID: String) -> Bool {
+        speedDialTracks.contains(where: { $0.id == trackID })
     }
 
-    func toggleSpeedDial(_ track: Track) {
+    func toggleSpeedDial(track: Track) {
         if let idx = speedDialTracks.firstIndex(where: { $0.id == track.id }) {
             speedDialTracks.remove(at: idx)
         } else {
-            speedDialTracks.insert(track, at: 0)
+            let item = SpeedDialTrack(
+                id: track.id,
+                title: track.title,
+                artist: track.artist,
+                artworkURL: track.highResArtworkCandidates.first?.absoluteString
+            )
+            speedDialTracks.insert(item, at: 0)
             if speedDialTracks.count > 9 {
                 speedDialTracks = Array(speedDialTracks.prefix(9))
             }
         }
     }
 
-    func exportSyncPayload() -> SyncablePlayerPreferences {
-        SyncablePlayerPreferences(
-            playerStyle: playerStyle.rawValue,
-            coverMode: coverMode.rawValue,
-            backgroundMode: backgroundMode.rawValue,
-            seekBarStyle: seekBarStyle.rawValue,
-            ipodFinish: ipodFinish.rawValue,
-            bedsideClock: bedsideClock.rawValue,
+    func exportPreferencesPayload() -> [String: Any] {
+        [
+            "playerStyle": playerStyle.rawValue,
+            "lyricsStyle": lyricsStyle.rawValue,
+            "coverMode": coverMode.rawValue,
+            "backgroundMode": backgroundMode.rawValue,
+            "seekBarStyle": seekBarStyle.rawValue,
+            "ipodFinish": ipodFinish.rawValue,
+            "bedsideClock": bedsideClock.rawValue,
+            "transportFadeEnabled": transportFadeEnabled,
+            "beatVisualizerEnabled": beatVisualizerEnabled,
+            "launchIntroEnabled": launchIntroEnabled,
+            "lyricsCentered": lyricsCentered,
+            "lyricsInterludeDots": lyricsInterludeDots,
+            "lyricsFontScale": lyricsFontScale,
+            "globalLyricsOffset": globalLyricsOffset
+        ]
+    }
+
+    private func save() {
+        let snap = Snapshot(
+            playerStyle: playerStyle,
+            lyricsStyle: lyricsStyle,
+            coverMode: coverMode,
+            backgroundMode: backgroundMode,
+            seekBarStyle: seekBarStyle,
+            ipodFinish: ipodFinish,
+            bedsideClock: bedsideClock,
             transportFadeEnabled: transportFadeEnabled,
-            lyricsGlobalOffset: lyricsGlobalOffset,
-            speedDialTracks: speedDialTracks
-        )
-    }
-
-    func applySyncedPreferences(_ payload: SyncablePlayerPreferences) {
-        isRestoring = true
-        defer { isRestoring = false }
-        if let s = PlayerStyleMode(rawValue: payload.playerStyle) { playerStyle = s }
-        if let c = PlayerCoverMode(rawValue: payload.coverMode) { coverMode = c }
-        if let b = PlayerBackgroundMode(rawValue: payload.backgroundMode) { backgroundMode = b }
-        if let sb = SeekBarVisualStyle(rawValue: payload.seekBarStyle) { seekBarStyle = sb }
-        if let ip = IpodFinish(rawValue: payload.ipodFinish) { ipodFinish = ip }
-        if let bc = BedsideClockStyle(rawValue: payload.bedsideClock) { bedsideClock = bc }
-        transportFadeEnabled = payload.transportFadeEnabled
-        lyricsGlobalOffset = max(-5.0, min(5.0, payload.lyricsGlobalOffset))
-        if !payload.speedDialTracks.isEmpty {
-            speedDialTracks = Array(payload.speedDialTracks.prefix(9))
-        }
-        saveLocalOnly()
-    }
-
-    private struct StoredState: Codable {
-        var playerStyle: String
-        var coverMode: String
-        var backgroundMode: String
-        var seekBarStyle: String
-        var ipodFinish: String
-        var bedsideClock: String
-        var transportFadeEnabled: Bool
-        var lyricsGlobalOffset: Double
-        var trackLyricsOffsets: [String: Double]
-        var speedDialTracks: [Track]
-    }
-
-    private func restore() {
-        isRestoring = true
-        defer { isRestoring = false }
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode(StoredState.self, from: data) else {
-            return
-        }
-        playerStyle = PlayerStyleMode(rawValue: decoded.playerStyle) ?? .flagship
-        coverMode = PlayerCoverMode(rawValue: decoded.coverMode) ?? .fullBleed
-        backgroundMode = PlayerBackgroundMode(rawValue: decoded.backgroundMode) ?? .ambientBlur
-        seekBarStyle = SeekBarVisualStyle(rawValue: decoded.seekBarStyle) ?? .classic
-        ipodFinish = IpodFinish(rawValue: decoded.ipodFinish) ?? .silver
-        bedsideClock = BedsideClockStyle(rawValue: decoded.bedsideClock) ?? .big
-        transportFadeEnabled = decoded.transportFadeEnabled
-        lyricsGlobalOffset = decoded.lyricsGlobalOffset
-        trackLyricsOffsets = decoded.trackLyricsOffsets
-        speedDialTracks = decoded.speedDialTracks
-    }
-
-    private func saveLocalOnly() {
-        let state = StoredState(
-            playerStyle: playerStyle.rawValue,
-            coverMode: coverMode.rawValue,
-            backgroundMode: backgroundMode.rawValue,
-            seekBarStyle: seekBarStyle.rawValue,
-            ipodFinish: ipodFinish.rawValue,
-            bedsideClock: bedsideClock.rawValue,
-            transportFadeEnabled: transportFadeEnabled,
-            lyricsGlobalOffset: lyricsGlobalOffset,
+            beatVisualizerEnabled: beatVisualizerEnabled,
+            launchIntroEnabled: launchIntroEnabled,
+            lyricsCentered: lyricsCentered,
+            lyricsInterludeDots: lyricsInterludeDots,
+            lyricsFontScale: lyricsFontScale,
+            globalLyricsOffset: globalLyricsOffset,
             trackLyricsOffsets: trackLyricsOffsets,
             speedDialTracks: speedDialTracks
         )
-        if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: defaultsKey)
+        if let data = try? JSONEncoder().encode(snap) {
+            UserDefaults.standard.set(data, forKey: storageKey)
         }
-    }
-
-    private func persist() {
-        guard !isRestoring else { return }
-        saveLocalOnly()
-        onPreferencesChanged?()
     }
 }

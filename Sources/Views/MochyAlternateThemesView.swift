@@ -839,11 +839,12 @@ struct BedsideTilesPlayerView: View {
     }
 }
 
-// MARK: - 5. Horizon Dial Theme (Viral Mochy TikTok Curved Artwork Arc + Radial Tick Dial + Kinetic Lyrics)
+// MARK: - 5. Cover Ring Theme (1:1 Mochy CoverRing.kt — Curved Cover Arc + Live 28-Bar Beat Visualizer + Expandable Seek Arc + Kinetic Lyrics)
 
 struct HorizonDialPlayerView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var theme: PlayerThemeStore
     @ObservedObject var progress: PlaybackProgressStore
     @ObservedObject var lyricState: PlaybackActiveLineStore
 
@@ -851,13 +852,18 @@ struct HorizonDialPlayerView: View {
     let onOpenStudio: () -> Void
     let onOpenShare: () -> Void
 
+    @State private var ringExpanded: CGFloat = 0
+    @State private var isScrubbingArc: Bool = false
+    @State private var dragFraction: Double = 0
+
     private var artworkCandidates: [URL] {
         player.currentArtworkCandidates.isEmpty
             ? (player.currentTrack?.highResArtworkCandidates ?? [])
             : player.currentArtworkCandidates
     }
 
-    private var fraction: Double {
+    private var activeFraction: Double {
+        if isScrubbingArc { return dragFraction }
         guard progress.duration > 0 else { return 0 }
         return min(1, max(0, progress.currentTime / progress.duration))
     }
@@ -869,23 +875,27 @@ struct HorizonDialPlayerView: View {
             let isLandscape = W > H
 
             ZStack {
+                // Solid opaque black base guarantees zero bleed-through from Home
+                Color.black.ignoresSafeArea()
+
                 // Soft blurred cover atmosphere
                 ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
                     .frame(width: W, height: H)
-                    .blur(radius: 44)
+                    .blur(radius: 48)
+                    .saturation(1.1)
                     .overlay(
                         LinearGradient(
-                            colors: [Color.black.opacity(0.28), Color.black.opacity(0.76)],
+                            colors: [Color.black.opacity(0.24), Color.black.opacity(0.76), Color.black.opacity(0.92)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
                     )
-                    .ignoresSafeArea()
+                    .clipped()
 
                 if isLandscape {
-                    landscapeHorizon(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
+                    landscapeCoverRingLayout(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
                 } else {
-                    portraitHorizon(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
+                    portraitCoverRingLayout(W: W, H: H, safeTop: geo.safeAreaInsets.top, safeBottom: geo.safeAreaInsets.bottom)
                 }
             }
             .frame(width: W, height: H)
@@ -893,233 +903,387 @@ struct HorizonDialPlayerView: View {
         }
     }
 
-    private func portraitHorizon(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
-        let discDiameter = W * 1.48
-        let arcBottomY = H * 0.44
-        return ZStack(alignment: .top) {
-            // Giant curved circular album art horizon sweeping across the top
-            ArtworkImageView(candidates: artworkCandidates, size: discDiameter, cornerRadius: discDiameter * 0.5)
-                .frame(width: discDiameter, height: discDiameter)
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.32), lineWidth: 2.5)
-                )
-                .shadow(color: Color.black.opacity(0.45), radius: 24, y: 12)
-                .position(x: W * 0.5, y: arcBottomY - discDiameter * 0.5)
+    private func portraitCoverRingLayout(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        let circleDiameter = W * 1.62
+        let circleRadius = circleDiameter * 0.5
+        let circleCenterY = H * 0.43 - circleRadius
+        let arcBottomY = circleCenterY + circleRadius
 
-            // Curved Radial Tick-Mark Dial hugging the bottom arc of the artwork
-            radialArcDial(width: W, radius: discDiameter * 0.5 + 16, centerY: arcBottomY - discDiameter * 0.5)
-                .frame(width: W, height: arcBottomY + 46)
+        return ZStack(alignment: .top) {
+            // 1. Giant circular upper cover clipped cleanly to the top horizon
+            ArtworkImageView(candidates: artworkCandidates, size: circleDiameter, cornerRadius: circleRadius)
+                .frame(width: circleDiameter, height: circleDiameter)
+                .clipShape(Circle())
+                .shadow(color: Color.black.opacity(0.45), radius: 24, y: 12)
+                .position(x: W * 0.5, y: circleCenterY)
+                .allowsHitTesting(false)
+
+            // 2. Mochy CoverRing: Live 28-Bar Beat Visualizer radiating outward + Expandable Curved Seek Arc
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying && !isScrubbingArc)) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let pulse = Double(player.beatPulse)
+                let expVal = ringExpanded
+                let frac = activeFraction
+
+                Canvas { context, size in
+                    let center = CGPoint(x: size.width * 0.5, y: circleCenterY)
+
+                    // A. Live Beat Visualizer Bars (Mochy CoverRing.kt drawBars math)
+                    if theme.beatVisualizerEnabled {
+                        let barCount = 26
+                        let startDeg: Double = 128
+                        let endDeg: Double = 52
+                        let gap: CGFloat = 13 + 28 * expVal
+                        let minLen: CGFloat = 4
+                        let maxLen: CGFloat = 46
+                        let barAlpha = 0.58 * (1.0 - 0.42 * Double(expVal))
+
+                        for i in 0..<barCount {
+                            let u = Double(i) / Double(barCount - 1)
+                            let deg = startDeg + (endDeg - startDeg) * u
+                            let rad = deg * .pi / 180.0
+                            let dx = CGFloat(cos(rad))
+                            let dy = CGFloat(sin(rad))
+
+                            let level: Double
+                            if player.isPlaying {
+                                // Smooth multi-band reactive beat curve synced to playback pulse & time
+                                let bassWeight = 1.0 - abs(u - 0.35) * 0.85
+                                let w1 = 0.5 + 0.5 * sin(t * 7.2 + u * 9.5)
+                                let w2 = 0.5 + 0.5 * cos(t * 11.4 - u * 14.0)
+                                let w3 = 0.5 + 0.5 * sin(t * 4.1 + u * 5.2)
+                                let raw = (w1 * 0.44 + w2 * 0.32 + w3 * 0.24) * max(0.35, bassWeight)
+                                let boosted = min(1.0, raw * (0.62 + pulse * 0.65))
+                                level = boosted * boosted * (3.0 - 2.0 * boosted)
+                            } else {
+                                level = 0.04
+                            }
+
+                            // Taper slightly on the far left over the lyrics start
+                            let taper = 0.68 + 0.32 * min(u, 0.30) / 0.30
+                            let length = minLen + (maxLen - minLen) * CGFloat(level * taper)
+                            let p1 = CGPoint(x: center.x + dx * (circleRadius + gap), y: center.y + dy * (circleRadius + gap))
+                            let p2 = CGPoint(x: center.x + dx * (circleRadius + gap + length), y: center.y + dy * (circleRadius + gap + length))
+
+                            var barPath = Path()
+                            barPath.move(to: p1)
+                            barPath.addLine(to: p2)
+                            context.stroke(
+                                barPath,
+                                with: .color(Color.white.opacity(barAlpha)),
+                                style: StrokeStyle(lineWidth: 5.0, lineCap: .round)
+                            )
+                        }
+                    }
+
+                    // B. Expandable Curved Seek Arc along the cover rim (Mochy CoverRing.kt drawSeekArc)
+                    let barR = circleRadius + (-12 + 30 * expVal)
+                    let arcStartDeg: Double = 124
+                    let arcEndDeg: Double = 56
+                    let ink = 0.34 + 0.66 * Double(expVal)
+                    let strokeW: CGFloat = 3.0 + 3.5 * expVal
+
+                    var trackArc = Path()
+                    trackArc.addArc(
+                        center: center,
+                        radius: barR,
+                        startAngle: .degrees(arcEndDeg),
+                        endAngle: .degrees(arcStartDeg),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        trackArc,
+                        with: .color(Color.white.opacity(0.34 * ink)),
+                        style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
+                    )
+
+                    let activeEndDeg = arcStartDeg + (arcEndDeg - arcStartDeg) * max(0.01, frac)
+                    var activeArc = Path()
+                    activeArc.addArc(
+                        center: center,
+                        radius: barR,
+                        startAngle: .degrees(activeEndDeg),
+                        endAngle: .degrees(arcStartDeg),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        activeArc,
+                        with: .color(Color.white.opacity(0.96 * ink)),
+                        style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
+                    )
+                }
+            }
+            .frame(width: W, height: H)
+            .allowsHitTesting(false)
+
+            // Invisible touch band along the curved rim to scrub playback smoothly
+            Color.clear
+                .frame(width: W, height: 84)
                 .contentShape(Rectangle())
+                .position(x: W * 0.5, y: arcBottomY + 10)
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let ratio = min(1, max(0, value.location.x / max(1, W)))
-                            player.seek(to: Double(ratio) * progress.duration)
+                        .onChanged { val in
+                            if !isScrubbingArc {
+                                Haptics.light()
+                                isScrubbingArc = true
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.72)) {
+                                    ringExpanded = 1.0
+                                }
+                            }
+                            let frac = max(0, min(1, Double((val.location.x - 24) / max(1, W - 48))))
+                            dragFraction = frac
+                        }
+                        .onEnded { val in
+                            let frac = max(0, min(1, Double((val.location.x - 24) / max(1, W - 48))))
+                            if progress.duration > 0 {
+                                player.seek(to: frac * progress.duration)
+                            }
+                            isScrubbingArc = false
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                                ringExpanded = 0.0
+                            }
                         }
                 )
 
-            // Top Floating Navigation Bar
-            horizonTopBar
-                .padding(.top, max(safeTop, 46))
-                .padding(.horizontal, 20)
-
-            // Bottom Half: Kinetic Oversized Lyrics + Right Vertical Floating Controls
+            // 3. Lower Kinetic Synced Lyrics + Right-Edge Vertical Controls
             VStack(spacing: 0) {
                 Spacer()
-                    .frame(height: arcBottomY + 34)
+                    .frame(height: arcBottomY + 58 + ringExpanded * 18)
 
-                HStack(alignment: .bottom, spacing: 10) {
-                    horizonLyricsScroll
+                HStack(alignment: .bottom, spacing: 8) {
+                    kineticLyricsColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
 
                     verticalGlassControls
-                        .padding(.bottom, max(safeBottom, 20))
+                        .padding(.bottom, 10)
                 }
                 .padding(.leading, 22)
                 .padding(.trailing, 14)
 
-                // Subtle bottom track metadata bar
-                HStack(spacing: 8) {
-                    Text(player.currentTrack?.title ?? "Not Playing")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color.white.opacity(0.85))
-                        .lineLimit(1)
-                    Text("·")
-                        .foregroundStyle(Color.white.opacity(0.45))
-                    Text(player.currentTrack?.artist ?? "")
-                        .font(.caption)
-                        .foregroundStyle(Color.white.opacity(0.60))
-                        .lineLimit(1)
-                    Spacer()
+                // Compact bottom track metadata strip
+                if let track = player.currentTrack {
+                    HStack(spacing: 8) {
+                        Text(track.title)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color.white.opacity(0.88))
+                            .lineLimit(1)
+                        Text("·")
+                            .foregroundStyle(Color.white.opacity(0.42))
+                        Text(track.artist)
+                            .font(.caption)
+                            .foregroundStyle(Color.white.opacity(0.60))
+                            .lineLimit(1)
+                        Spacer()
+                        if isScrubbingArc && progress.duration > 0 {
+                            Text(Track.formatTime(dragFraction * progress.duration))
+                                .font(.caption.monospacedDigit().weight(.bold))
+                                .foregroundStyle(Color.white)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 6)
+                    .padding(.bottom, max(safeBottom, 16) + 4)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, max(safeBottom, 16))
             }
+
+            // 4. Floating Top Bar (Dismiss, Share, Studio)
+            HStack {
+                Button {
+                    Haptics.light()
+                    onClose()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 36, height: 36)
+                        .background(Color.black.opacity(0.40), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    Button {
+                        Haptics.light()
+                        onOpenShare()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.black.opacity(0.40), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.light()
+                        onOpenStudio()
+                    } label: {
+                        Image(systemName: "paintpalette.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.black.opacity(0.40), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, max(safeTop, 48) + 4)
         }
     }
 
-    private func landscapeHorizon(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
-        let discSize = min(H - 54, W * 0.38)
-        return VStack(spacing: 0) {
-            horizonTopBar
-                .padding(.top, max(safeTop, 10))
-                .padding(.horizontal, 24)
+    private func landscapeCoverRingLayout(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        let artSide = min(H - 96, W * 0.30, 210)
+        return VStack(spacing: 10) {
+            HStack {
+                Button(action: onClose) {
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button(action: onOpenStudio) {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 34, height: 34)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, max(safeTop, 8))
 
             HStack(spacing: 24) {
-                VStack(spacing: 14) {
-                    ArtworkImageView(candidates: artworkCandidates, size: discSize, cornerRadius: discSize * 0.5)
-                        .frame(width: discSize, height: discSize)
-                        .clipShape(Circle())
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 2))
+                VStack(spacing: 12) {
+                    ArtworkImageView(candidates: artworkCandidates, size: artSide, cornerRadius: artSide * 0.5)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 2))
                         .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
 
-                    HStack(spacing: 20) {
-                        Button {
-                            Haptics.light()
-                            player.previousTrack()
-                        } label: {
-                            Image(systemName: "backward.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.white)
-                        }
-                        .buttonStyle(.plain)
+                    if let track = player.currentTrack {
+                        Text(track.title)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                    }
 
-                        Button {
-                            Haptics.medium()
-                            player.togglePlayPause()
-                        } label: {
-                            Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 44))
-                                .foregroundStyle(Color.white)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            Haptics.light()
-                            player.nextTrack()
-                        } label: {
-                            Image(systemName: "forward.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.white)
-                        }
-                        .buttonStyle(.plain)
+                    HStack(spacing: 26) {
+                        Button { Haptics.light(); player.previousTrack() } label: {
+                            Image(systemName: "backward.fill").font(.title3).foregroundStyle(Color.white)
+                        }.buttonStyle(.plain)
+                        Button { Haptics.medium(); player.togglePlayPause() } label: {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.title2.weight(.bold)).foregroundStyle(Color.black)
+                                .frame(width: 48, height: 48).background(Color.white, in: Circle())
+                        }.buttonStyle(.plain)
+                        Button { Haptics.light(); player.nextTrack() } label: {
+                            Image(systemName: "forward.fill").font(.title3).foregroundStyle(Color.white)
+                        }.buttonStyle(.plain)
                     }
                 }
-                .frame(width: W * 0.40)
+                .frame(width: W * 0.38)
 
-                horizonLyricsScroll
+                kineticLyricsColumn
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
             }
             .padding(.horizontal, 24)
             .padding(.bottom, max(safeBottom, 12))
         }
     }
 
-    private func radialArcDial(width: CGFloat, radius: CGFloat, centerY: CGFloat) -> some View {
-        Canvas { ctx, size in
-            let cx = size.width * 0.5
-            let tickCount = 34
-            let startDeg = 60.0
-            let endDeg = 120.0
-            let activeIndex = Int(round(fraction * Double(tickCount)))
-
-            for i in 0...tickCount {
-                let t = Double(i) / Double(tickCount)
-                let deg = endDeg - t * (endDeg - startDeg)
-                let rad = deg * Double.pi / 180.0
-                let isMajor = i % 5 == 0
-                let innerR = radius + 4
-                let outerR = radius + (isMajor ? 24 : 15)
-
-                let p1 = CGPoint(x: cx + CGFloat(cos(rad)) * innerR, y: centerY + CGFloat(sin(rad)) * innerR)
-                let p2 = CGPoint(x: cx + CGFloat(cos(rad)) * outerR, y: centerY + CGFloat(sin(rad)) * outerR)
-
-                var path = Path()
-                path.move(to: p1)
-                path.addLine(to: p2)
-
-                let isPassed = i <= activeIndex
-                let color = isPassed ? Color.white.opacity(0.95) : Color.white.opacity(isMajor ? 0.42 : 0.24)
-                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: isMajor ? 2.6 : 1.8, lineCap: .round))
-            }
-        }
-    }
-
-    private var horizonLyricsScroll: some View {
+    private var kineticLyricsColumn: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
-                        ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { idx, line in
-                            horizonLyricLine(idx: idx, line: line)
-                                .id(idx)
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(player.currentTrack?.title ?? "Not Playing")
-                                .font(.system(size: 32, weight: .heavy, design: .rounded))
-                                .foregroundStyle(Color.white)
-                            Text(player.currentTrack?.artist ?? "")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(Color.white.opacity(0.65))
-                        }
-                        .padding(.top, 24)
-                    }
-                }
-                .padding(.vertical, 16)
-            }
-            .onChange(of: lyricState.activeLyricIndex) { active in
-                if let active {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.85)) {
-                        proxy.scrollTo(active, anchor: .center)
-                    }
-                }
-            }
-        }
-    }
+                if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
+                    LazyVStack(alignment: theme.lyricsCentered ? .center : .leading, spacing: 18) {
+                        Color.clear.frame(height: 10)
+                        ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { idx, line in
+                            let isActive = idx == lyricState.activeLineIndex
+                            let dist = abs(idx - (lyricState.activeLineIndex ?? 0))
+                            let baseSize: CGFloat = (isActive ? 29 : 22) * CGFloat(theme.lyricsFontScale)
+                            let blurAmt: CGFloat = {
+                                if isActive { return 0 }
+                                switch theme.lyricsStyle {
+                                case .fadeMinimal, .metroBold: return 0
+                                default: return min(3.4, CGFloat(dist) * 1.15)
+                                }
+                            }()
 
-    private func horizonLyricLine(idx: Int, line: LyricLine) -> some View {
-        let isActive = lyricState.activeLyricIndex == idx
-        return Button {
-            Haptics.light()
-            player.seek(to: max(0, line.time - lyricState.lyricsOffset))
-        } label: {
-            Text(line.text)
-                .font(.system(size: isActive ? 32 : 23, weight: isActive ? .heavy : .bold, design: .rounded))
-                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.32))
-                .blur(radius: isActive ? 0 : 1.0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isActive)
+                            Button {
+                                Haptics.light()
+                                if let t = line.startTime {
+                                    player.seek(to: max(0, t - lyricState.lyricsOffset))
+                                }
+                            } label: {
+                                Text(line.text)
+                                    .font(.system(size: baseSize, weight: isActive ? .heavy : .bold, design: .rounded))
+                                    .foregroundStyle(isActive ? Color.white : Color.white.opacity(dist == 1 ? 0.44 : 0.24))
+                                    .multilineTextAlignment(theme.lyricsCentered ? .center : .leading)
+                                    .blur(radius: blurAmt)
+                                    .scaleEffect(isActive ? 1.0 : 0.96, anchor: theme.lyricsCentered ? .center : .leading)
+                                    .frame(maxWidth: .infinity, alignment: theme.lyricsCentered ? .center : .leading)
+                                    .animation(.spring(response: 0.36, dampingFraction: 0.82), value: isActive)
+                            }
+                            .buttonStyle(.plain)
+                            .id(idx)
+                        }
+                        Color.clear.frame(height: 110)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(player.currentTrack?.title ?? "Not Playing")
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color.white)
+                        Text(player.currentTrack?.artist ?? "")
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.white.opacity(0.62))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 24)
+                }
+            }
+            .onChange(of: lyricState.activeLineIndex) { newIndex in
+                if let idx = newIndex {
+                    withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+                        proxy.scrollTo(idx, anchor: .center)
+                    }
+                }
+            }
         }
-        .buttonStyle(.plain)
     }
 
     private var verticalGlassControls: some View {
-        VStack(spacing: 14) {
-            if let track = player.currentTrack {
-                Button {
-                    Haptics.medium()
-                    library.toggleFavorite(track)
-                } label: {
-                    Image(systemName: library.isFavorite(track) ? "heart.fill" : "heart")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(library.isFavorite(track) ? Brand.accent : Color.white)
-                        .frame(width: 40, height: 40)
-                        .background(Color.white.opacity(0.14), in: Circle())
+        let isFav = player.currentTrack.map { library.isFavorite($0) } ?? false
+        return VStack(spacing: 12) {
+            Button {
+                if let tr = player.currentTrack {
+                    Haptics.light()
+                    library.toggleFavorite(tr)
                 }
-                .buttonStyle(.plain)
+            } label: {
+                Image(systemName: isFav ? "heart.fill" : "heart")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(isFav ? Color.pink : Color.white)
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.14), in: Circle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 Haptics.light()
                 player.previousTrack()
             } label: {
                 Image(systemName: "backward.fill")
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .background(Color.white.opacity(0.14), in: Circle())
             }
             .buttonStyle(.plain)
@@ -1129,9 +1293,9 @@ struct HorizonDialPlayerView: View {
                 player.togglePlayPause()
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.body.weight(.bold))
+                    .font(.title3.weight(.bold))
                     .foregroundStyle(Color.black)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 50, height: 50)
                     .background(Color.white, in: Circle())
             }
             .buttonStyle(.plain)
@@ -1141,46 +1305,156 @@ struct HorizonDialPlayerView: View {
                 player.nextTrack()
             } label: {
                 Image(systemName: "forward.fill")
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .background(Color.white.opacity(0.14), in: Circle())
             }
             .buttonStyle(.plain)
         }
     }
+}
 
-    private var horizonTopBar: some View {
-        HStack {
-            Button(action: onClose) {
-                Image(systemName: "chevron.down")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    .frame(width: 34, height: 34)
-                    .background(.ultraThinMaterial, in: Circle())
+// MARK: - 6. Dedicated Turntable Theme (Mochy PlayerStyle.TURNTABLE)
+
+struct TurntablePlayerView: View {
+    @EnvironmentObject private var player: AudioPlayerManager
+    @ObservedObject var progress: PlaybackProgressStore
+
+    let onClose: () -> Void
+    let onOpenStudio: () -> Void
+    let onOpenFX: () -> Void
+
+    private var artworkCandidates: [URL] {
+        player.currentArtworkCandidates.isEmpty
+            ? (player.currentTrack?.highResArtworkCandidates ?? [])
+            : player.currentArtworkCandidates
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let W = geo.size.width
+            let H = geo.size.height
+            let isLandscape = W > H
+            let padTop = max(geo.safeAreaInsets.top, isLandscape ? 10 : 48)
+            let padBottom = max(geo.safeAreaInsets.bottom, isLandscape ? 14 : 28)
+
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                ArtworkImageView(candidates: artworkCandidates, size: nil, cornerRadius: 0)
+                    .frame(width: W, height: H)
+                    .blur(radius: 56)
+                    .overlay(Color.black.opacity(0.68))
+                    .clipped()
+
+                VStack(spacing: isLandscape ? 10 : 18) {
+                    HStack {
+                        Button(action: onClose) {
+                            Image(systemName: "chevron.down")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 36, height: 36)
+                                .background(Color.white.opacity(0.14), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        HStack(spacing: 10) {
+                            Button(action: onOpenFX) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(Color.white.opacity(0.14), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button(action: onOpenStudio) {
+                                Image(systemName: "paintpalette.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.white)
+                                    .frame(width: 36, height: 36)
+                                    .background(Color.white.opacity(0.14), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, padTop)
+
+                    if isLandscape {
+                        HStack(spacing: 28) {
+                            TurntableVinylView(
+                                candidates: artworkCandidates,
+                                size: min(H - padTop - padBottom - 54, 240),
+                                isPlaying: player.isPlaying,
+                                showTonearm: true
+                            )
+                            turntableInfoControls
+                                .frame(maxWidth: .infinity)
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.bottom, padBottom)
+                    } else {
+                        Spacer(minLength: 4)
+                        TurntableVinylView(
+                            candidates: artworkCandidates,
+                            size: min(W - 56, 310),
+                            isPlaying: player.isPlaying,
+                            showTonearm: true
+                        )
+                        Spacer(minLength: 10)
+                        turntableInfoControls
+                            .padding(.horizontal, 26)
+                            .padding(.bottom, padBottom)
+                    }
+                }
             }
-            .buttonStyle(.plain)
+            .frame(width: W, height: H)
+            .clipped()
+        }
+    }
 
-            Spacer()
-
-            HStack(spacing: 8) {
-                Button(action: onOpenShare) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.subheadline)
+    private var turntableInfoControls: some View {
+        VStack(spacing: 16) {
+            if let track = player.currentTrack {
+                VStack(spacing: 4) {
+                    Text(track.title)
+                        .font(.title3.weight(.bold))
                         .foregroundStyle(Color.white)
-                        .frame(width: 34, height: 34)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-
-                Button(action: onOpenStudio) {
-                    Image(systemName: "paintpalette.fill")
+                        .lineLimit(1)
+                    Text(track.artist)
                         .font(.subheadline)
-                        .foregroundStyle(Color.white)
-                        .frame(width: 34, height: 34)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .foregroundStyle(Color.white.opacity(0.68))
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+            }
+
+            WavySeekBarView(
+                progress: progress,
+                style: .wavy,
+                isPlaying: player.isPlaying,
+                onSeek: { player.seek(to: $0) }
+            )
+
+            HStack(spacing: 44) {
+                Button { Haptics.light(); player.previousTrack() } label: {
+                    Image(systemName: "backward.fill").font(.title2).foregroundStyle(Color.white)
+                }.buttonStyle(.plain)
+
+                Button { Haptics.medium(); player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 64, height: 64)
+                        .background(Color.white, in: Circle())
+                }.buttonStyle(.plain)
+
+                Button { Haptics.light(); player.nextTrack() } label: {
+                    Image(systemName: "forward.fill").font(.title2).foregroundStyle(Color.white)
+                }.buttonStyle(.plain)
             }
         }
     }

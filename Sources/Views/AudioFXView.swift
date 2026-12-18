@@ -23,8 +23,8 @@ struct AudioFXView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 32)
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Sound Studio")
+            .background(NviryaPalette.canvas.ignoresSafeArea())
+            .navigationTitle("Audio Lab")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -41,7 +41,8 @@ struct AudioFXView: View {
                 }
             }
         }
-        .tint(Brand.accent)
+        .tint(Color.white)
+        .environment(\.colorScheme, .dark)
     }
 
     // MARK: - Output Route + Hold-to-Compare A/B Header
@@ -95,7 +96,7 @@ struct AudioFXView: View {
                 )
         }
         .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     // MARK: - 1. Loudness Enhancer Card (Mochy LoudnessPicture Scrolling Limiter Canvas)
@@ -141,7 +142,7 @@ struct AudioFXView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.loudnessEnabled)
     }
 
@@ -206,7 +207,7 @@ struct AudioFXView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.eqEnabled)
     }
 
@@ -330,7 +331,7 @@ struct AudioFXView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.reverbEnabled)
     }
 
@@ -377,7 +378,7 @@ struct AudioFXView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.spatial8DEnabled)
     }
 
@@ -435,7 +436,7 @@ struct AudioFXView: View {
             }
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var balanceLabel: String {

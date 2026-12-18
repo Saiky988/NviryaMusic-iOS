@@ -91,11 +91,11 @@ struct NowPlayingOverlayHost: View {
             let isLandscape = W > H
             let horizSafe = max(screenGeo.safeAreaInsets.leading, screenGeo.safeAreaInsets.trailing, windowInsets.left, windowInsets.right, 12)
 
-            // MiniPlayer pill geometry (floats cleanly above the Floating Obsidian Capsule Dock)
+            // MiniPlayer pill geometry (guaranteed 10pt clear gap above Mochy NavPill dock in Portrait & Landscape)
             let miniH: CGFloat = isLandscape ? 50 : 56
-            let miniW: CGFloat = isLandscape ? min(max(280, W - horizSafe * 2 - 24), 520) : max(200, W - 24)
-            let dockClearance: CGFloat = isLandscape ? (max(safeBottom, 8) + 58) : (max(safeBottom, 10) + 66)
-            let miniY: CGFloat = H - dockClearance - miniH + min(0, miniDragOffset * 0.35)
+            let miniW: CGFloat = isLandscape ? min(max(280, W - horizSafe * 2 - 24), 480) : max(200, W - 24)
+            let dockTopFromBottom: CGFloat = safeBottom + (isLandscape ? (8 + 46) : (10 + 56))
+            let miniY: CGFloat = H - dockTopFromBottom - 10 - miniH + min(0, miniDragOffset * 0.35)
             let miniRect = CGRect(x: (W - miniW) * 0.5, y: miniY, width: miniW, height: miniH)
 
             // Morphing card frame: physically expands from MiniPlayer pill -> full-screen NowPlaying
@@ -143,12 +143,9 @@ struct NowPlayingOverlayHost: View {
                     ZStack {
                         if !isOpen {
                             Rectangle()
-                                .fill(Color(red: 0.09, green: 0.10, blue: 0.15).opacity(0.95))
-                            LinearGradient(
-                                colors: [Brand.accent.opacity(0.14), Color.clear],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                                .fill(NviryaPalette.surface.opacity(0.96))
+                        } else if usesCustomPlayerTheme {
+                            Color.black
                         }
 
                         flagshipBackdrop(isOpen: isOpen)
@@ -617,6 +614,14 @@ struct NowPlayingOverlayHost: View {
                 onOpenShare: { showLyricsShareSheet = true }
             )
             .environment(\.colorScheme, .dark)
+        case .turntable:
+            TurntablePlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenFX: { showAudioFXSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
         }
     }
 
@@ -1051,7 +1056,7 @@ struct NowPlayingOverlayHost: View {
                         Haptics.selection()
                         showPlayerStudioSheet = true
                     } label: {
-                        Label("Player Studio (Themes · Vinyl · iPod)", systemImage: "paintpalette")
+                        Label("Player Themes & Lyrics", systemImage: "paintpalette")
                     }
 
                     if let lyrics = player.lyrics, !lyrics.lines.isEmpty {

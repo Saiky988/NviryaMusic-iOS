@@ -50,7 +50,7 @@ struct RecapStatsView: View {
                 }
                 .padding(.bottom, 32)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Color.black)
             .navigationTitle("Listening Recap")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -59,11 +59,12 @@ struct RecapStatsView: View {
                         dismiss()
                     }
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
+                    .foregroundStyle(Color.white)
                 }
             }
         }
-        .tint(Brand.accent)
+        .environment(\.colorScheme, .dark)
+        .tint(Color.white)
     }
 
     // MARK: - 3D Flip-able Listener ID Card
@@ -141,7 +142,7 @@ struct RecapStatsView: View {
             .padding(20)
             .background(
                 LinearGradient(
-                    colors: [Brand.accent, Color(red: 0.08, green: 0.16, blue: 0.48)],
+                    colors: [Color(white: 0.16), Color(white: 0.08)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
@@ -208,7 +209,7 @@ struct RecapStatsView: View {
             .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
             .opacity(isCardFlipped ? 1 : 0)
         }
-        .shadow(color: Brand.accent.opacity(0.28), radius: 14, y: 6)
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
         .rotation3DEffect(.degrees(isCardFlipped ? 180 : 0), axis: (x: 0, y: 1, z: 0))
         .onTapGesture {
             Haptics.light()
@@ -240,7 +241,7 @@ struct RecapStatsView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - 7-Day Activity Bar Chart
@@ -262,7 +263,7 @@ struct RecapStatsView: View {
                             .frame(height: 12)
 
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(pt.minutes > 0 ? Brand.accent : Color(uiColor: .secondarySystemFill))
+                            .fill(pt.minutes > 0 ? Color.white : Color(uiColor: .secondarySystemFill))
                             .frame(height: max(6, CGFloat(pt.minutes) / CGFloat(maxMins) * 90))
 
                         Text(pt.label)
@@ -275,7 +276,7 @@ struct RecapStatsView: View {
             .frame(height: 132, alignment: .bottom)
         }
         .padding(16)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - Top Tracks
@@ -299,7 +300,7 @@ struct RecapStatsView: View {
                     )
                 }
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(NviryaPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .padding(.horizontal, 20)
         }
     }
@@ -313,7 +314,7 @@ struct RecapStatsView: View {
             HStack(spacing: 12) {
                 Text("\(rank)")
                     .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(Brand.accent)
+                    .foregroundStyle(Color.white)
                     .frame(width: 22)
 
                 ArtworkImageView(candidates: item.track.highResArtworkCandidates, size: 44, cornerRadius: 8)

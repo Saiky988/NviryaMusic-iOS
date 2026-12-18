@@ -62,6 +62,7 @@ struct NviryaMusicApp: App {
     var body: some Scene {
         WindowGroup {
             MainTabView()
+                .environment(\.colorScheme, .dark)
                 .environmentObject(library)
                 .environmentObject(downloads)
                 .environmentObject(audioFX)

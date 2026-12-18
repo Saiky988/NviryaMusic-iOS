@@ -2,27 +2,27 @@ import SwiftUI
 
 enum NviryaTab: Int, CaseIterable, Identifiable {
     case home = 0
-    case discover = 1
+    case search = 1
     case library = 2
-    case search = 3
+    case discover = 3
 
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .home: return "Home"
-        case .discover: return "Discover"
-        case .library: return "Library"
         case .search: return "Search"
+        case .library: return "Library"
+        case .discover: return "Discover"
         }
     }
 
     var icon: String {
         switch self {
         case .home: return "house.fill"
-        case .discover: return "safari.fill"
-        case .library: return "music.note.list"
         case .search: return "magnifyingglass"
+        case .library: return "music.note.list"
+        case .discover: return "safari"
         }
     }
 }
@@ -30,7 +30,11 @@ enum NviryaTab: Int, CaseIterable, Identifiable {
 struct MainTabView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @EnvironmentObject private var keyboard: KeyboardObserver
+    @EnvironmentObject private var theme: PlayerThemeStore
+
     @State private var selectedTab: NviryaTab = .home
+    @State private var showLaunchIntro: Bool = true
+    @Namespace private var navPillNS
 
     var body: some View {
         GeometryReader { geo in
@@ -38,90 +42,102 @@ struct MainTabView: View {
             let safeBottom = geo.safeAreaInsets.bottom
 
             ZStack(alignment: .bottom) {
-                NviryaPalette.canvas.ignoresSafeArea()
+                Color.black.ignoresSafeArea()
 
-                // Active Tab Content (Preserves state across tab switches)
+                // Active Tab Content (Preserves scroll & navigation state across tab switches)
                 ZStack {
                     HomeView()
                         .opacity(selectedTab == .home ? 1 : 0)
                         .allowsHitTesting(selectedTab == .home)
 
-                    DiscoverView()
-                        .opacity(selectedTab == .discover ? 1 : 0)
-                        .allowsHitTesting(selectedTab == .discover)
+                    SearchView()
+                        .opacity(selectedTab == .search ? 1 : 0)
+                        .allowsHitTesting(selectedTab == .search)
 
                     LibraryView()
                         .opacity(selectedTab == .library ? 1 : 0)
                         .allowsHitTesting(selectedTab == .library)
 
-                    SearchView()
-                        .opacity(selectedTab == .search ? 1 : 0)
-                        .allowsHitTesting(selectedTab == .search)
+                    DiscoverView()
+                        .opacity(selectedTab == .discover ? 1 : 0)
+                        .allowsHitTesting(selectedTab == .discover)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.colorScheme, .dark)
 
-                // Mochy-style Floating Capsule Navigation Dock (hidden when NowPlaying is expanded or keyboard is up)
+                // Mochy NavPill Floating Monochrome Dock (exact #1C1C1E frosted pill + translucent highlight)
                 if !player.isShowingNowPlaying && !keyboard.isVisible {
-                    floatingDock(isLandscape: isLandscape)
-                        .padding(.horizontal, isLandscape ? 24 : 18)
-                        .padding(.bottom, max(safeBottom, isLandscape ? 8 : 10))
+                    mochyNavPillBar(isLandscape: isLandscape)
+                        .padding(.horizontal, isLandscape ? 28 : 22)
+                        .padding(.bottom, isLandscape ? 8 : 10)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                // Full-screen & MiniPlayer Overlay Host
+                // Full-screen & MiniPlayer Overlay Host (MiniPlayer sits strictly ABOVE the dock with 10pt gap)
                 if player.currentTrack != nil {
                     NowPlayingOverlayHost()
                         .ignoresSafeArea()
+                }
+
+                // Mochy Launch Intro Overlay (plays once on cold start when enabled)
+                if showLaunchIntro && theme.launchIntroEnabled {
+                    LaunchIntroOverlay {
+                        showLaunchIntro = false
+                    }
+                    .zIndex(999)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea(.keyboard)
-        .tint(Brand.accent)
+        .tint(Color.white)
         .animation(.spring(response: 0.36, dampingFraction: 0.88), value: player.isShowingNowPlaying)
-        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: selectedTab)
+        .animation(.spring(response: 0.30, dampingFraction: 0.84), value: selectedTab)
     }
 
-    private func floatingDock(isLandscape: Bool) -> some View {
-        HStack(spacing: isLandscape ? 8 : 6) {
+    private func mochyNavPillBar(isLandscape: Bool) -> some View {
+        let barHeight: CGFloat = isLandscape ? 46 : 56
+        let pillHeight: CGFloat = isLandscape ? 34 : 42
+
+        return HStack(spacing: 4) {
             ForEach(NviryaTab.allCases) { tab in
                 let active = selectedTab == tab
                 Button {
                     Haptics.selection()
-                    selectedTab = tab
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: isLandscape ? 14 : 16, weight: .semibold))
-                        if active || isLandscape {
-                            Text(tab.title)
-                                .font(.system(size: isLandscape ? 12 : 12.5, weight: .bold, design: .rounded))
-                                .lineLimit(1)
-                        }
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.80)) {
+                        selectedTab = tab
                     }
-                    .foregroundStyle(active ? Color.white : Color.white.opacity(0.58))
-                    .padding(.horizontal, active ? 16 : 12)
-                    .frame(height: isLandscape ? 38 : 44)
-                    .background(
-                        active ? Brand.accent : Color.clear,
-                        in: Capsule()
-                    )
+                } label: {
+                    ZStack {
+                        if active {
+                            Capsule()
+                                .fill(Color.white.opacity(0.15))
+                                .matchedGeometryEffect(id: "mochy_nav_pill", in: navPillNS)
+                        }
+
+                        Image(systemName: tab.icon)
+                            .font(.system(size: isLandscape ? 16 : 19, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: pillHeight)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(tab.title)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .frame(maxWidth: isLandscape ? 380 : 340)
+        .frame(height: barHeight)
         .background(
             Capsule()
-                .fill(Color(red: 0.09, green: 0.10, blue: 0.14).opacity(0.92))
+                .fill(NviryaPalette.surface.opacity(0.94))
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75)
                 )
         )
-        .shadow(color: Color.black.opacity(0.45), radius: 18, y: 8)
+        .shadow(color: Color.black.opacity(0.55), radius: 20, y: 8)
     }
 }
