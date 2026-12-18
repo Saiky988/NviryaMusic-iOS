@@ -6,7 +6,7 @@ final class NviryaAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        .portrait
+        [.portrait, .landscapeLeft, .landscapeRight]
     }
 }
 

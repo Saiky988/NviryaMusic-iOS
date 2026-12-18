@@ -41,36 +41,39 @@ struct PlayerStudioView: View {
 
     private var playerThemeSection: some View {
         Section {
-            HStack(spacing: 10) {
-                ForEach(PlayerStyleMode.allCases) { mode in
-                    let selected = theme.playerStyle == mode
-                    Button {
-                        Haptics.light()
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            theme.playerStyle = mode
-                        }
-                    } label: {
-                        VStack(spacing: 8) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(selected ? Brand.accent : Color(uiColor: .secondarySystemFill))
-                                    .frame(height: 54)
-
-                                Image(systemName: mode.icon)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(selected ? Color.white : Color.primary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(PlayerStyleMode.allCases) { mode in
+                        let selected = theme.playerStyle == mode
+                        Button {
+                            Haptics.light()
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                theme.playerStyle = mode
                             }
+                        } label: {
+                            VStack(spacing: 8) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .fill(selected ? Brand.accent : Color(uiColor: .secondarySystemFill))
+                                        .frame(width: 84, height: 56)
 
-                            Text(mode.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(selected ? Brand.accent : Color.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                                    Image(systemName: mode.icon)
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(selected ? Color.white : Color.primary)
+                                }
+
+                                Text(mode.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(selected ? Brand.accent : Color.primary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .frame(width: 84)
                         }
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 2)
             }
             .padding(.vertical, 6)
         } header: {

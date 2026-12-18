@@ -5,32 +5,48 @@ import SwiftUI
 
 enum PlayerStyleMode: String, CaseIterable, Identifiable, Codable {
     case flagship
+    case poster
+    case timeline
+    case lyricsFocus
     case ipod
     case bedside
+    case bedsideTiles
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .flagship: return "Flagship"
+        case .poster: return "Poster"
+        case .timeline: return "Timeline"
+        case .lyricsFocus: return "Lyrics Focus"
         case .ipod: return "iPod Classic"
         case .bedside: return "Bedside Clock"
+        case .bedsideTiles: return "Bedside Tiles"
         }
     }
 
     var subtitle: String {
         switch self {
         case .flagship: return "Fluid glass, vinyl & turntable"
+        case .poster: return "Full-bleed editorial poster & bold type"
+        case .timeline: return "Time-coded ruler & studio deck"
+        case .lyricsFocus: return "Kinetic synced lyrics front & center"
         case .ipod: return "Metallic click wheel & LCD"
         case .bedside: return "OLED nightstand clock"
+        case .bedsideTiles: return "Modular OLED StandBy Bento tiles"
         }
     }
 
     var icon: String {
         switch self {
         case .flagship: return "sparkles.rectangle.stack"
+        case .poster: return "photo.artframe"
+        case .timeline: return "ruler"
+        case .lyricsFocus: return "quote.bubble.fill"
         case .ipod: return "ipod"
         case .bedside: return "bed.double.fill"
+        case .bedsideTiles: return "square.grid.2x2.fill"
         }
     }
 }

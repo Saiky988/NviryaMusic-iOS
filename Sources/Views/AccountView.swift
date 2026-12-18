@@ -95,8 +95,8 @@ struct AccountView: View {
     @State private var statusBanner: String?
 
     private var appVersionText: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.6"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "64"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "5.4.7"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "65"
         return "v\(short) (\(build))"
     }
 
@@ -106,17 +106,19 @@ struct AccountView: View {
                 if let user = account.currentUser, account.isSignedIn {
                     profileHeaderSection(user: user)
                     audioFXSection
+                    playbackQuickSection
                     cloudAndDevicesSections
                     aboutSection
                     signOutSection
                 } else {
                     signedOutSections
                     audioFXSection
+                    playbackQuickSection
                     aboutSection
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Account")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: AccountRoute.self) { route in
                 switch route {
@@ -196,33 +198,47 @@ struct AccountView: View {
         Section {
             VStack(spacing: 16) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill(
                             LinearGradient(
-                                colors: [Brand.accent, Brand.accent.opacity(0.76)],
+                                colors: [Brand.accent, Color(red: 0.08, green: 0.16, blue: 0.48)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
                         )
-                        .frame(width: 60, height: 60)
-                        .shadow(color: Brand.accent.opacity(0.28), radius: 10, y: 4)
+                        .frame(height: 112)
+                        .overlay(
+                            Circle()
+                                .fill(Color.white.opacity(0.10))
+                                .frame(width: 140, height: 140)
+                                .offset(x: 90, y: -30)
+                        )
+                        .clipped()
 
-                    Image(systemName: "music.note")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(Color.white)
+                    HStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 56, height: 56)
+                            Image(systemName: "waveform.circle.fill")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(Color.white)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Nvirya ID")
+                                .font(.title3.weight(.heavy))
+                                .foregroundStyle(Color.white)
+                            Text("Sync themes, playlists, listening recap & devices.")
+                                .font(.caption)
+                                .foregroundStyle(Color.white.opacity(0.82))
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.top, 6)
-
-                VStack(spacing: 5) {
-                    Text("Nvirya Cloud Sync")
-                        .font(.title3.bold())
-                        .foregroundStyle(Color.primary)
-
-                    Text("Sync favorites, playlists, and listening history across iOS, Android, and Windows.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
+                .padding(.top, 4)
 
                 VStack(spacing: 10) {
                     Button {
@@ -465,6 +481,48 @@ struct AccountView: View {
         }
     }
 
+    // MARK: - Playback & Experience Quick Toggles
+
+    private var playbackQuickSection: some View {
+        Section("Playback & Studio") {
+            Toggle(isOn: $theme.transportFadeEnabled) {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Brand.accent)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Smooth Play/Pause Fade")
+                            .font(.body)
+                            .foregroundStyle(Color.primary)
+                        Text("Gentle volume ramp on transport controls")
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+            }
+
+            HStack(spacing: 12) {
+                Image(systemName: "pin.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Brand.accent)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Speed Dial Pins")
+                        .font(.body)
+                        .foregroundStyle(Color.primary)
+                    Text("Pin favorite songs from the player menu")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Text("\(theme.speedDialTracks.count)/9")
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+    }
+
     // MARK: - Cloud Sync & Linked Devices
 
     @ViewBuilder
@@ -690,40 +748,57 @@ private struct AuthFormView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
-                // Hero Header
-                VStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Brand.accent, Brand.accent.opacity(0.72)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+                // Remade Nvirya Studio Auth Hero Banner
+                ZStack {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Brand.accent, Color(red: 0.07, green: 0.14, blue: 0.44)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
-                            .frame(width: 68, height: 68)
-                            .shadow(color: Brand.accent.opacity(0.30), radius: 14, y: 6)
+                        )
+                        .overlay(
+                            ZStack {
+                                Circle()
+                                    .stroke(Color.white.opacity(0.12), lineWidth: 1.5)
+                                    .frame(width: 210, height: 210)
+                                    .offset(x: 110, y: -40)
+                                Circle()
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(width: 120, height: 120)
+                                    .offset(x: -115, y: 50)
+                            }
+                        )
+                        .clipped()
+                        .shadow(color: Brand.accent.opacity(0.28), radius: 18, y: 8)
 
-                        Image(systemName: isRegister ? "person.badge.plus" : "music.note")
-                            .font(.system(size: 28, weight: .bold))
+                    VStack(spacing: 10) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 62, height: 62)
+                            Image(systemName: isRegister ? "person.badge.plus" : "waveform.circle.fill")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(Color.white)
+                        }
+
+                        Text(isRegister ? "Create Nvirya ID" : "Welcome to Nvirya")
+                            .font(.title2.weight(.heavy))
                             .foregroundStyle(Color.white)
-                    }
-
-                    VStack(spacing: 6) {
-                        Text(isRegister ? "Create Account" : "Welcome Back")
-                            .font(.title2.bold())
-                            .foregroundStyle(Color.primary)
 
                         Text(isRegister
-                             ? "Create a free Nvirya ID to sync your library across devices."
-                             : "Sign in to sync your favorites, playlists, and history.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                             ? "One account for your themes, DSP, recap & playlists."
+                             : "Sign in to restore your themes, library & listening recap.")
+                            .font(.caption)
+                            .foregroundStyle(Color.white.opacity(0.84))
                             .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, 18)
                     }
+                    .padding(.vertical, 22)
                 }
-                .padding(.top, 16)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
 
                 // Mode Switcher
                 Picker("Mode", selection: $isRegister) {

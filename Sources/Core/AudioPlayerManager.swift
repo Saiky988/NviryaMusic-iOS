@@ -378,6 +378,9 @@ final class AudioPlayerManager: ObservableObject {
         expectedTrackDuration = 0
         lyrics = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        if isAudioSessionConfigured {
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        }
     }
 
     func toggleShuffle() {

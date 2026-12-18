@@ -4,23 +4,25 @@ import Foundation
 
 /// Native real-time DSP audio playback engine built on AVAudioEngine:
 /// AVAudioPlayerNode -> AVAudioUnitEQ (10-band) -> AVAudioUnitReverb -> AVAudioUnitTimePitch -> mainMixerNode
+/// Engine and audio nodes are initialized LAZILY on first playback so opening the app never hijacks
+/// or pauses another app's active audio stream.
 @MainActor
 final class DSPAudioEngine {
-    private let engine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
-    private let eqNode = AVAudioUnitEQ(numberOfBands: 10)
-    private let reverbNode = AVAudioUnitReverb()
-    private let timePitchNode = AVAudioUnitTimePitch()
+    private var engine: AVAudioEngine?
+    private var playerNode: AVAudioPlayerNode?
+    private var eqNode: AVAudioUnitEQ?
+    private var reverbNode: AVAudioUnitReverb?
+    private var timePitchNode: AVAudioUnitTimePitch?
 
     private var audioFile: AVAudioFile?
     private var sampleRate: Double = 44100
     private var totalFrames: AVAudioFramePosition = 0
     private var startFrameOffset: AVAudioFramePosition = 0
     private var scheduleGeneration: Int = 0
-    private var isEngineConfigured: Bool = false
     private var isTapInstalled: Bool = false
     private var spatialTimer: Timer?
     private var spatialPhase: Double = 0
+    private var pendingVolume: Float = 1.0
 
     private(set) var isLoaded: Bool = false
     private(set) var isPlaying: Bool = false
@@ -30,21 +32,25 @@ final class DSPAudioEngine {
     var onBeatLevel: ((Double) -> Void)?
 
     init() {
-        configureGraph()
+        // Intentionally empty: never touch AVAudioEngine or CoreAudio HAL until playback starts.
     }
 
     deinit {
         spatialTimer?.invalidate()
-        engine.stop()
+        engine?.stop()
     }
 
-    private func configureGraph() {
-        guard !isEngineConfigured else { return }
-        isEngineConfigured = true
+    private func ensureGraphConfigured() {
+        guard engine == nil else { return }
 
-        // Configure 10 parametric EQ bands
+        let eng = AVAudioEngine()
+        let pNode = AVAudioPlayerNode()
+        let eq = AVAudioUnitEQ(numberOfBands: 10)
+        let rev = AVAudioUnitReverb()
+        let tp = AVAudioUnitTimePitch()
+
         for i in 0..<10 {
-            let band = eqNode.bands[i]
+            let band = eq.bands[i]
             band.filterType = (i == 0) ? .lowShelf : (i == 9 ? .highShelf : .parametric)
             band.frequency = AudioFXManager.bandFrequencies[i]
             band.bandwidth = 1.0
@@ -52,25 +58,32 @@ final class DSPAudioEngine {
             band.bypass = false
         }
 
-        reverbNode.loadFactoryPreset(.mediumHall)
-        reverbNode.wetDryMix = 0
+        rev.loadFactoryPreset(.mediumHall)
+        rev.wetDryMix = 0
 
-        timePitchNode.rate = 1.0
-        timePitchNode.pitch = 0
+        tp.rate = 1.0
+        tp.pitch = 0
 
-        engine.attach(playerNode)
-        engine.attach(eqNode)
-        engine.attach(reverbNode)
-        engine.attach(timePitchNode)
+        eng.attach(pNode)
+        eng.attach(eq)
+        eng.attach(rev)
+        eng.attach(tp)
 
-        engine.connect(playerNode, to: eqNode, format: nil)
-        engine.connect(eqNode, to: reverbNode, format: nil)
-        engine.connect(reverbNode, to: timePitchNode, format: nil)
-        engine.connect(timePitchNode, to: engine.mainMixerNode, format: nil)
+        eng.connect(pNode, to: eq, format: nil)
+        eng.connect(eq, to: rev, format: nil)
+        eng.connect(rev, to: tp, format: nil)
+        eng.connect(tp, to: eng.mainMixerNode, format: nil)
+        eng.mainMixerNode.outputVolume = pendingVolume
+
+        self.engine = eng
+        self.playerNode = pNode
+        self.eqNode = eq
+        self.reverbNode = rev
+        self.timePitchNode = tp
     }
 
     private func installBeatTapIfNeeded() {
-        guard !isTapInstalled else { return }
+        guard !isTapInstalled, let engine else { return }
         let mixer = engine.mainMixerNode
         let format = mixer.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { return }
@@ -94,6 +107,9 @@ final class DSPAudioEngine {
 
     func load(fileURL: URL, startAt: TimeInterval, autoPlay: Bool, fx: AudioFXManager, baseRate: Float) throws {
         stop()
+        ensureGraphConfigured()
+        guard let engine, let playerNode, let eqNode else { return }
+
         let file = try AVAudioFile(forReading: fileURL)
         self.audioFile = file
         self.sampleRate = max(file.processingFormat.sampleRate, 8000)
@@ -101,7 +117,6 @@ final class DSPAudioEngine {
         self.duration = Double(file.length) / self.sampleRate
         self.isLoaded = true
 
-        // Reconnect playerNode -> eqNode with the file's exact processing format
         engine.disconnectNodeOutput(playerNode)
         engine.connect(playerNode, to: eqNode, format: file.processingFormat)
 
@@ -116,7 +131,7 @@ final class DSPAudioEngine {
     }
 
     func play() {
-        guard isLoaded else { return }
+        guard isLoaded, let engine, let playerNode else { return }
         if !engine.isRunning {
             try? engine.start()
         }
@@ -127,14 +142,15 @@ final class DSPAudioEngine {
     }
 
     func pause() {
-        guard isLoaded else { return }
+        guard isLoaded, let playerNode else { return }
         playerNode.pause()
         isPlaying = false
     }
 
     func stop() {
         scheduleGeneration &+= 1
-        playerNode.stop()
+        playerNode?.stop()
+        engine?.pause()
         audioFile = nil
         isLoaded = false
         isPlaying = false
@@ -146,7 +162,9 @@ final class DSPAudioEngine {
     }
 
     func setVolume(_ volume: Float) {
-        engine.mainMixerNode.outputVolume = min(max(volume, 0), 1)
+        let clamped = min(max(volume, 0), 1)
+        pendingVolume = clamped
+        engine?.mainMixerNode.outputVolume = clamped
     }
 
     func seek(to time: TimeInterval) {
@@ -156,7 +174,7 @@ final class DSPAudioEngine {
     }
 
     var currentTime: TimeInterval {
-        guard isLoaded, sampleRate > 0 else { return 0 }
+        guard isLoaded, sampleRate > 0, let playerNode else { return 0 }
         guard let nodeTime = playerNode.lastRenderTime,
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
             return min(Double(startFrameOffset) / sampleRate, duration)
@@ -167,7 +185,7 @@ final class DSPAudioEngine {
     }
 
     private func schedule(from time: TimeInterval, autoPlay: Bool) {
-        guard let file = audioFile, totalFrames > 0 else { return }
+        guard let file = audioFile, totalFrames > 0, let engine, let playerNode else { return }
         scheduleGeneration &+= 1
         let gen = scheduleGeneration
         playerNode.stop()
@@ -210,6 +228,8 @@ final class DSPAudioEngine {
     // MARK: - Live DSP Parameter Updates
 
     func apply(fx: AudioFXManager, baseRate: Float) {
+        guard let eqNode, let reverbNode, let timePitchNode else { return }
+
         if fx.isTemporarilyBypassed {
             eqNode.bypass = true
             eqNode.globalGain = 0
@@ -220,7 +240,6 @@ final class DSPAudioEngine {
             return
         }
 
-        // 1. 10-Band Graphic EQ + Loudness Contour & Global Gain
         let loudnessScale = fx.loudnessEnabled ? (fx.loudnessAmount / 100.0) : 0
         let loudnessContour: [Float] = [3.6, 3.0, 1.8, 0.4, 0.0, 0.0, 0.6, 1.4, 2.2, 2.6]
         let anyEQ = fx.eqEnabled || fx.loudnessEnabled
@@ -233,7 +252,6 @@ final class DSPAudioEngine {
             eqNode.bands[i].gain = min(max(userGain + loudBoost, -12), 14)
         }
 
-        // 2. Reverb (or subtle spatial room when 8D is active)
         reverbNode.loadFactoryPreset(fx.reverbPreset.avPreset)
         if fx.reverbEnabled {
             reverbNode.wetDryMix = fx.reverbMix
@@ -244,12 +262,10 @@ final class DSPAudioEngine {
             reverbNode.wetDryMix = 0
         }
 
-        // 3. TimePitch (Vibe Mode + Playback Speed)
         let effectiveRate = (fx.vibeMode == .normal) ? baseRate : fx.vibeMode.rate
         timePitchNode.rate = min(max(effectiveRate, 0.5), 2.0)
         timePitchNode.pitch = fx.vibeMode.pitchCents
 
-        // 4. 8D Spatial Pan Oscillator or Stereo Balance
         updateSpatialOscillator(
             enabled: fx.spatial8DEnabled,
             cycleSeconds: fx.spatial8DSpeed,
@@ -262,6 +278,8 @@ final class DSPAudioEngine {
         spatialTimer?.invalidate()
         spatialTimer = nil
 
+        guard let playerNode else { return }
+
         guard enabled else {
             playerNode.pan = min(max(balance, -1), 1)
             fx.liveSpatialPan = Double(playerNode.pan)
@@ -272,13 +290,13 @@ final class DSPAudioEngine {
         let tickInterval = 1.0 / 30.0
         spatialTimer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self, weak fx] _ in
             Task { @MainActor [weak self, weak fx] in
-                guard let self, self.isPlaying else { return }
+                guard let self, self.isPlaying, let pNode = self.playerNode else { return }
                 self.spatialPhase += (2.0 * Double.pi * tickInterval) / period
                 if self.spatialPhase > 2.0 * Double.pi {
                     self.spatialPhase -= 2.0 * Double.pi
                 }
                 let panVal = sin(self.spatialPhase) * 0.88
-                self.playerNode.pan = Float(panVal)
+                pNode.pan = Float(panVal)
                 fx?.liveSpatialPan = panVal
             }
         }

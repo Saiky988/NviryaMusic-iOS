@@ -1,4 +1,7 @@
 import SwiftUI
+import UIKit
+
+// MARK: - Nvirya Sound Studio (Mochy Audio Lab-Inspired Live Animated DSP Suite)
 
 struct AudioFXView: View {
     @EnvironmentObject private var audioFX: AudioFXManager
@@ -7,278 +10,173 @@ struct AudioFXView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                outputAndCompareSection
-                vibeModeSection
-                dynamicsAndBalanceSection
-                equalizerSection
-                reverbSection
-                spatial8DSection
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    outputAndCompareHeader
+                    loudnessStudioCard
+                    equalizerStudioCard
+                    reverbStudioCard
+                    spatial8DStudioCard
+                    vibeAndBalanceCard
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 32)
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Sound & Effects")
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle("Sound Studio")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Reset") {
-                        Haptics.medium()
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
                             audioFX.resetAll()
                         }
                     }
-                    .foregroundStyle(audioFX.hasActiveEffects ? Brand.accent : Color.secondary)
                     .disabled(!audioFX.hasActiveEffects)
                 }
-
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Brand.accent)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
                 }
-            }
-            .onAppear {
-                audioFX.refreshOutputRoute()
             }
         }
         .tint(Brand.accent)
     }
 
-    // MARK: - 1. Output Route, Codec & Hold-to-Compare A/B Bypass
+    // MARK: - Output Route + Hold-to-Compare A/B Header
 
-    private var outputAndCompareSection: some View {
-        Section {
-            HStack(spacing: 12) {
+    private var outputAndCompareHeader: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(Brand.accent.opacity(0.14))
+                    .frame(width: 42, height: 42)
                 Image(systemName: audioFX.outputRouteIcon)
-                    .font(.title3.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(Brand.accent)
-                    .frame(width: 30)
+            }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(audioFX.outputRouteName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(audioFX.outputRouteName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                Text(audioFX.isTemporarilyBypassed ? "Bypassed (Original Dry Audio)" : (audioFX.hasActiveEffects ? "Real-Time DSP Active" : "Direct Clean Output"))
+                    .font(.caption)
+                    .foregroundStyle(audioFX.isTemporarilyBypassed ? Color.orange : (audioFX.hasActiveEffects ? Brand.accent : Color.secondary))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text(player.audioQualityLabel ?? "Native DSP Engine")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                // Press-and-hold A/B Bypass button to hear Dry vs Wet live
-                Text(audioFX.isTemporarilyBypassed ? "Original" : "Hold A/B")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(
-                        audioFX.isTemporarilyBypassed
-                            ? Color.white
-                            : (audioFX.hasActiveEffects ? Brand.accent : Color.secondary)
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(
-                        audioFX.isTemporarilyBypassed
-                            ? Color.orange
-                            : (audioFX.hasActiveEffects ? Brand.accent.opacity(0.12) : Color(uiColor: .secondarySystemFill)),
-                        in: Capsule(style: .continuous)
-                    )
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { _ in
-                                guard audioFX.hasActiveEffects, !audioFX.isTemporarilyBypassed else { return }
+            Text(audioFX.isTemporarilyBypassed ? "Dry A" : "Hold A/B")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(audioFX.isTemporarilyBypassed ? Color.white : Brand.accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(
+                    audioFX.isTemporarilyBypassed ? Color.orange : Brand.accent.opacity(0.12),
+                    in: Capsule()
+                )
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { _ in
+                            if !audioFX.isTemporarilyBypassed {
                                 Haptics.light()
                                 audioFX.isTemporarilyBypassed = true
                             }
-                            .onEnded { _ in
-                                guard audioFX.isTemporarilyBypassed else { return }
+                        }
+                        .onEnded { _ in
+                            if audioFX.isTemporarilyBypassed {
+                                Haptics.light()
                                 audioFX.isTemporarilyBypassed = false
                             }
-                    )
-                    .opacity(audioFX.hasActiveEffects ? 1.0 : 0.55)
-            }
-            .padding(.vertical, 2)
-        } footer: {
-            Text("Hold A/B to temporarily bypass all effects and compare with the original audio.")
-        }
-    }
-
-    // MARK: - 2. Vibe & Tempo
-
-    private var vibeModeSection: some View {
-        Section {
-            Picker("Vibe Mode", selection: Binding(
-                get: { audioFX.vibeMode },
-                set: { newMode in
-                    Haptics.light()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        audioFX.applyVibeMode(newMode)
-                    }
-                }
-            )) {
-                Text("Normal").tag(AudioVibeMode.normal)
-                Text("Slowed + Reverb").tag(AudioVibeMode.slowedReverb)
-                Text("Nightcore").tag(AudioVibeMode.nightcore)
-            }
-            .pickerStyle(.segmented)
-            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-        } header: {
-            Text("Vibe & Tempo")
-        } footer: {
-            switch audioFX.vibeMode {
-            case .normal:
-                Text("Standard 1.0x playback speed and original pitch.")
-            case .slowedReverb:
-                Text("0.85x speed with subtle pitch down and Medium Hall reverb.")
-            case .nightcore:
-                Text("1.20x speed with bright pitch shift.")
-            }
-        }
-    }
-
-    // MARK: - 3. Loudness Enhancer & Stereo Balance
-
-    private var balanceLabel: String {
-        if abs(audioFX.stereoBalance) < 0.03 { return "Center" }
-        let pct = Int(abs(audioFX.stereoBalance) * 100)
-        return audioFX.stereoBalance < 0 ? "L \(pct)%" : "R \(pct)%"
-    }
-
-    private var dynamicsAndBalanceSection: some View {
-        Section("Dynamics & Balance") {
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle(isOn: Binding(
-                    get: { audioFX.loudnessEnabled },
-                    set: { newVal in
-                        Haptics.light()
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            audioFX.loudnessEnabled = newVal
                         }
-                    }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Loudness Enhancer")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                        Text(audioFX.loudnessEnabled ? "+\(String(format: "%.1f", (audioFX.loudnessAmount / 100.0) * 6.0)) dB perceived boost" : "Off")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(audioFX.loudnessEnabled ? Brand.accent : Color.secondary)
-                    }
-                }
-                .tint(Brand.accent)
+                )
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
 
-                if audioFX.loudnessEnabled {
-                    HStack(spacing: 10) {
-                        Image(systemName: "speaker.wave.1.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Slider(value: $audioFX.loudnessAmount, in: 0...100, step: 1)
-                            .tint(Brand.accent)
-                        Image(systemName: "speaker.wave.3.fill")
-                            .font(.caption)
+    // MARK: - 1. Loudness Enhancer Card (Mochy LoudnessPicture Scrolling Limiter Canvas)
+
+    private var loudnessStudioCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LoudnessMeterCanvas(
+                enabled: audioFX.loudnessEnabled && !audioFX.isTemporarilyBypassed,
+                amount: Double(audioFX.loudnessAmount) / 100.0,
+                isPlaying: player.isPlaying
+            )
+            .frame(height: 112)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Loudness Enhancer")
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                    Text("Perceptual contour boost with soft ceiling limiter")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $audioFX.loudnessEnabled)
+                    .labelsHidden()
+            }
+
+            if audioFX.loudnessEnabled {
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("Boost Intensity")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.secondary)
+                        Spacer()
+                        Text("+\(Int(audioFX.loudnessAmount))%")
+                            .font(.caption.weight(.bold).monospacedDigit())
                             .foregroundStyle(Brand.accent)
                     }
-
-                    // Live loudness gain preview meter
-                    GeometryReader { geo in
-                        let ratio = CGFloat(audioFX.loudnessAmount / 100.0)
-                        ZStack(alignment: .leading) {
-                            Capsule(style: .continuous)
-                                .fill(Color(uiColor: .secondarySystemFill))
-                            Capsule(style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Brand.accent.opacity(0.7), Brand.accent],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: max(8, geo.size.width * ratio))
-                        }
-                    }
-                    .frame(height: 5)
-                    .animation(.easeOut(duration: 0.15), value: audioFX.loudnessAmount)
+                    Slider(value: $audioFX.loudnessAmount, in: 0...100, step: 1)
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            .padding(.vertical, 2)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Stereo Balance")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                    Button {
-                        Haptics.light()
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            audioFX.stereoBalance = 0
-                        }
-                    } label: {
-                        Text(balanceLabel)
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(abs(audioFX.stereoBalance) > 0.03 ? Brand.accent : Color.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(abs(audioFX.stereoBalance) < 0.03)
-                }
-
-                HStack(spacing: 10) {
-                    Text("L")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                    Slider(value: $audioFX.stereoBalance, in: -1...1, step: 0.05)
-                        .tint(Brand.accent)
-                    Text("R")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 2)
         }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.loudnessEnabled)
     }
 
-    // MARK: - 4. 10-Band Equalizer with Live Frequency Curve Preview
+    // MARK: - 2. 10-Band Equalizer Card (Smooth Spline Curve + Live Spectrum + Sliders)
 
-    private var equalizerSection: some View {
-        Section("10-Band Equalizer") {
-            Toggle(isOn: Binding(
-                get: { audioFX.eqEnabled },
-                set: { newVal in
-                    Haptics.light()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        audioFX.eqEnabled = newVal
-                    }
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Equalizer")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                    Text(audioFX.eqEnabled ? audioFX.eqPreset.title : "Off")
-                        .font(.caption)
-                        .foregroundStyle(audioFX.eqEnabled ? Brand.accent : Color.secondary)
-                }
-            }
-            .tint(Brand.accent)
-
-            // Live EQ Response Curve Preview
-            EQFrequencyCurvePreview(
+    private var equalizerStudioCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            EQSplineGraphCanvas(
                 bands: audioFX.eqBands,
-                isActive: audioFX.eqEnabled && !audioFX.isTemporarilyBypassed
+                enabled: audioFX.eqEnabled && !audioFX.isTemporarilyBypassed,
+                isPlaying: player.isPlaying
             )
-            .frame(height: 68)
-            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 6, trailing: 16))
+            .frame(height: 126)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-            // Preset selector pills
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("10-Band Equalizer")
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                    Text(audioFX.eqEnabled ? audioFX.eqPreset.title : "Tap a preset or drag any frequency band")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $audioFX.eqEnabled)
+                    .labelsHidden()
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(EQPreset.allCases.filter { $0 != .custom }) { preset in
-                        let selected = audioFX.eqEnabled && audioFX.eqPreset == preset
+                        let selected = audioFX.eqPreset == preset && audioFX.eqEnabled
                         Button {
-                            Haptics.light()
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
                                 audioFX.selectEQPreset(preset)
                             }
                         } label: {
@@ -288,398 +186,534 @@ struct AudioFXView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .background(
-                                    selected ? Brand.accent : Color(uiColor: .secondarySystemFill),
-                                    in: Capsule(style: .continuous)
+                                    selected ? Brand.accent : Color(uiColor: .tertiarySystemFill),
+                                    in: Capsule()
                                 )
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.vertical, 4)
             }
 
-            // 10-Band vertical sliders
-            HStack(spacing: 4) {
-                ForEach(0..<10, id: \.self) { idx in
-                    VerticalEQSlider(
-                        label: AudioFXManager.bandLabels[idx],
-                        value: Binding(
-                            get: { audioFX.eqBands[idx] },
-                            set: { audioFX.setBand(idx, gain: $0) }
-                        ),
-                        isEnabled: audioFX.eqEnabled
-                    )
-                }
-            }
-            .frame(height: 170)
-            .padding(.vertical, 4)
-            .opacity(audioFX.eqEnabled ? 1.0 : 0.45)
-        }
-    }
-
-    // MARK: - 5. Reverb with Live Decay Wave Preview
-
-    private var reverbSection: some View {
-        Section("Reverb") {
-            Toggle(isOn: Binding(
-                get: { audioFX.reverbEnabled },
-                set: { newVal in
-                    Haptics.light()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        audioFX.reverbEnabled = newVal
+            if audioFX.eqEnabled {
+                HStack(spacing: 4) {
+                    ForEach(0..<10, id: \.self) { idx in
+                        eqBandColumn(index: idx)
                     }
                 }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Acoustic Reverb")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                    Text(
-                        audioFX.reverbEnabled
-                            ? "\(audioFX.reverbPreset.title) · \(Int(audioFX.reverbMix))% · \(String(format: "%.1fs", audioFX.reverbPreset.decaySeconds)) tail"
-                            : "Off"
-                    )
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(audioFX.reverbEnabled ? Brand.accent : Color.secondary)
-                }
-            }
-            .tint(Brand.accent)
-
-            // Live Reverb Decay Envelope Preview
-            ReverbDecayPreview(
-                decaySeconds: audioFX.reverbPreset.decaySeconds,
-                wetMix: Double(audioFX.reverbMix) / 65.0,
-                isActive: audioFX.reverbEnabled && !audioFX.isTemporarilyBypassed
-            )
-            .frame(height: 58)
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-
-            Picker("Room Space", selection: $audioFX.reverbPreset) {
-                ForEach(ReverbRoomPreset.allCases) { room in
-                    Text(room.title).tag(room)
-                }
-            }
-            .disabled(!audioFX.reverbEnabled)
-            .opacity(audioFX.reverbEnabled ? 1.0 : 0.45)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Wet / Dry Mix")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                    Text("\(Int(audioFX.reverbMix))%")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-
-                Slider(value: $audioFX.reverbMix, in: 0...65, step: 1)
-                    .tint(Brand.accent)
-            }
-            .disabled(!audioFX.reverbEnabled)
-            .opacity(audioFX.reverbEnabled ? 1.0 : 0.45)
-        }
-    }
-
-    // MARK: - 6. 8D Spatial Audio with Live Orbit Radar Preview
-
-    private var spatial8DSection: some View {
-        Section {
-            Toggle(isOn: Binding(
-                get: { audioFX.spatial8DEnabled },
-                set: { newVal in
-                    Haptics.light()
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        audioFX.spatial8DEnabled = newVal
-                    }
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("8D Surround Pan")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
-                    Text(audioFX.spatial8DEnabled ? "Orbiting · \(String(format: "%.0fs", audioFX.spatial8DSpeed)) / cycle" : "Off")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(audioFX.spatial8DEnabled ? Brand.accent : Color.secondary)
-                }
-            }
-            .tint(Brand.accent)
-
-            // Live 8D Spatial Orbit Radar Preview
-            Spatial8DOrbitPreview(
-                pan: audioFX.liveSpatialPan,
-                isActive: audioFX.spatial8DEnabled && !audioFX.isTemporarilyBypassed
-            )
-            .frame(height: 92)
-            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Rotation Speed")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.primary)
-                    Spacer()
-                    Text("\(String(format: "%.0fs", audioFX.spatial8DSpeed)) / cycle")
-                        .font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-
-                Slider(value: $audioFX.spatial8DSpeed, in: 4...16, step: 1)
-                    .tint(Brand.accent)
-            }
-            .disabled(!audioFX.spatial8DEnabled)
-            .opacity(audioFX.spatial8DEnabled ? 1.0 : 0.45)
-        } header: {
-            Text("8D Spatial Audio")
-        } footer: {
-            Text("Best experienced with headphones or AirPods.")
-        }
-    }
-}
-
-// MARK: - Live EQ Frequency Response Curve Preview
-
-private struct EQFrequencyCurvePreview: View {
-    let bands: [Float]
-    let isActive: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            let midY = size.height * 0.5
-            let padX: CGFloat = 6
-            let usableW = max(1, size.width - padX * 2)
-            let count = max(2, bands.count)
-
-            // 0 dB dashed center reference line
-            var zeroLine = Path()
-            zeroLine.move(to: CGPoint(x: padX, y: midY))
-            zeroLine.addLine(to: CGPoint(x: size.width - padX, y: midY))
-            context.stroke(
-                zeroLine,
-                with: .color(Color.secondary.opacity(0.25)),
-                style: StrokeStyle(lineWidth: 1, dash: [3, 3])
-            )
-
-            // Compute band control points
-            let points: [CGPoint] = (0..<count).map { i in
-                let x = padX + usableW * CGFloat(i) / CGFloat(count - 1)
-                let gain = CGFloat(min(12, max(-12, i < bands.count ? bands[i] : 0)))
-                let y = midY - (gain / 12.0) * (size.height * 0.42)
-                return CGPoint(x: x, y: y)
-            }
-
-            // Smooth Catmull-Rom-like quadratic curve through points
-            var curve = Path()
-            if let first = points.first {
-                curve.move(to: first)
-                for i in 1..<points.count {
-                    let prev = points[i - 1]
-                    let curr = points[i]
-                    let mid = CGPoint(x: (prev.x + curr.x) * 0.5, y: (prev.y + curr.y) * 0.5)
-                    curve.addQuadCurve(to: mid, control: prev)
-                }
-                if let last = points.last {
-                    curve.addLine(to: last)
-                }
-            }
-
-            let strokeColor = isActive ? Brand.accent : Color.secondary.opacity(0.55)
-
-            // Soft fill under curve to 0 dB line
-            var fillPath = curve
-            if let last = points.last, let first = points.first {
-                fillPath.addLine(to: CGPoint(x: last.x, y: midY))
-                fillPath.addLine(to: CGPoint(x: first.x, y: midY))
-                fillPath.closeSubpath()
-            }
-            context.fill(
-                fillPath,
-                with: .color(strokeColor.opacity(isActive ? 0.14 : 0.06))
-            )
-
-            context.stroke(
-                curve,
-                with: .color(strokeColor),
-                style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
-            )
-        }
-        .background(Color(uiColor: .secondarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-// MARK: - Live Reverb Acoustic Decay Wave Preview
-
-private struct ReverbDecayPreview: View {
-    let decaySeconds: Double
-    let wetMix: Double // 0...1
-    let isActive: Bool
-
-    var body: some View {
-        Canvas { context, size in
-            let barCount = 34
-            let spacing: CGFloat = 3
-            let totalSpacing = spacing * CGFloat(barCount - 1)
-            let barW = max(2, (size.width - 16 - totalSpacing) / CGFloat(barCount))
-            let midY = size.height * 0.5
-            let maxH = size.height * 0.42
-
-            // Longer decaySeconds -> slower exponential falloff
-            let decayRate = 4.2 / max(0.5, decaySeconds)
-
-            for i in 0..<barCount {
-                let t = Double(i) / Double(barCount - 1)
-                let dryPulse = i == 0 ? 1.0 : (i == 1 ? 0.72 : 0.0)
-                let tail = exp(-t * decayRate) * (0.28 + 0.72 * wetMix)
-                let amp = max(0.08, min(1.0, max(dryPulse, tail)))
-                let h = maxH * CGFloat(amp)
-                let x = 8 + CGFloat(i) * (barW + spacing)
-                let rect = CGRect(x: x, y: midY - h, width: barW, height: h * 2)
-
-                let color: Color = {
-                    if !isActive { return Color.secondary.opacity(0.32) }
-                    if i <= 1 { return Color.primary.opacity(0.85) }
-                    return Brand.accent.opacity(0.25 + 0.75 * amp)
-                }()
-
-                context.fill(
-                    Path(roundedRect: rect, cornerRadius: barW * 0.5),
-                    with: .color(color)
-                )
+                .padding(.top, 4)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .background(Color(uiColor: .secondarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.eqEnabled)
     }
-}
 
-// MARK: - Live 8D Spatial Orbit Radar Preview
-
-private struct Spatial8DOrbitPreview: View {
-    let pan: Double // -1 (L) ... +1 (R)
-    let isActive: Bool
-
-    var body: some View {
-        HStack(spacing: 16) {
-            Text("L")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(isActive && pan < -0.25 ? Brand.accent : Color.secondary)
-                .frame(width: 18)
-
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
-                let cx = w * 0.5
-                let cy = h * 0.5
-                let rx = min(w * 0.44, 96)
-                let ry = min(h * 0.36, 30)
-
-                // Map pan (-1...1) along elliptical soundstage
-                let clampedPan = min(1, max(-1, pan))
-                let dotX = cx + CGFloat(clampedPan) * rx
-                let depthCos = sqrt(max(0, 1 - clampedPan * clampedPan))
-                let dotY = cy - CGFloat(depthCos) * ry * 0.65
-
-                ZStack {
-                    Ellipse()
-                        .strokeBorder(
-                            isActive ? Brand.accent.opacity(0.35) : Color.secondary.opacity(0.22),
-                            style: StrokeStyle(lineWidth: 1.25, dash: [4, 4])
-                        )
-                        .frame(width: rx * 2, height: ry * 2)
-
-                    Image(systemName: "headphones")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(isActive ? Color.primary : Color.secondary)
-
-                    Circle()
-                        .fill(isActive ? Brand.accent.opacity(0.22) : Color.clear)
-                        .frame(width: 24, height: 24)
-                        .position(x: dotX, y: dotY)
-
-                    Circle()
-                        .fill(isActive ? Brand.accent : Color.secondary.opacity(0.5))
-                        .frame(width: 11, height: 11)
-                        .shadow(color: isActive ? Brand.accent.opacity(0.6) : .clear, radius: 5)
-                        .position(x: dotX, y: dotY)
-                }
-            }
-
-            Text("R")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(isActive && pan > 0.25 ? Brand.accent : Color.secondary)
-                .frame(width: 18)
-        }
-        .padding(.horizontal, 12)
-        .background(Color(uiColor: .secondarySystemFill).opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-// MARK: - Interactive Vertical EQ Band Slider
-
-private struct VerticalEQSlider: View {
-    let label: String
-    @Binding var value: Float // -12...12
-    let isEnabled: Bool
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Text(String(format: "%+.0f", value))
-                .font(.system(size: 9, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(isEnabled && abs(value) > 0.4 ? Brand.accent : Color.secondary)
-                .frame(height: 12)
+    private func eqBandColumn(index: Int) -> some View {
+        let gain = audioFX.eqBands.indices.contains(index) ? audioFX.eqBands[index] : 0
+        let normalized = CGFloat((gain + 12.0) / 24.0)
+        return VStack(spacing: 6) {
+            Text(String(format: "%+.0f", gain))
+                .font(.system(size: 8.5, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(abs(gain) > 0.4 ? Brand.accent : Color.secondary)
 
             GeometryReader { geo in
                 let h = max(1, geo.size.height)
-                let normalized = CGFloat((value + 12.0) / 24.0) // 0...1
                 let thumbY = h * (1.0 - normalized)
-                let centerY = h * 0.5
+                ZStack(alignment: .bottom) {
+                    Capsule()
+                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .frame(width: 5)
+                        .frame(maxHeight: .infinity)
 
-                ZStack {
-                    Capsule(style: .continuous)
-                        .fill(Color(uiColor: .systemGray5))
-                        .frame(width: 4)
+                    let midY = h * 0.5
+                    let barY = min(midY, thumbY)
+                    let barH = max(3, abs(thumbY - midY))
+                    Capsule()
+                        .fill(Brand.accent)
+                        .frame(width: 5, height: barH)
+                        .position(x: geo.size.width * 0.5, y: barY + barH * 0.5)
 
-                    // Center 0dB tick
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.35))
-                        .frame(width: 10, height: 1)
-                        .position(x: geo.size.width * 0.5, y: centerY)
-
-                    // Active fill from 0dB center to thumb
-                    Capsule(style: .continuous)
-                        .fill(isEnabled ? Brand.accent : Color.secondary.opacity(0.45))
-                        .frame(width: 4, height: max(2, abs(thumbY - centerY)))
-                        .position(x: geo.size.width * 0.5, y: (thumbY + centerY) * 0.5)
-
-                    // Thumb knob
                     Circle()
                         .fill(Color.white)
                         .frame(width: 14, height: 14)
-                        .shadow(color: Color.black.opacity(0.22), radius: 2.5, y: 1)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(isEnabled ? Brand.accent.opacity(0.45) : Color.secondary.opacity(0.3), lineWidth: 1)
-                        )
-                        .position(x: geo.size.width * 0.5, y: min(h - 7, max(7, thumbY)))
+                        .overlay(Circle().strokeBorder(Brand.accent, lineWidth: 2))
+                        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 1)
+                        .position(x: geo.size.width * 0.5, y: min(max(7, thumbY), h - 7))
                 }
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            let clampedY = min(h, max(0, drag.location.y))
-                            let pct = 1.0 - (clampedY / h)
-                            let newGain = Float((pct * 24.0) - 12.0)
-                            let snapped = (newGain * 2.0).rounded() / 2.0
-                            value = abs(snapped) < 0.4 ? 0 : snapped
+                        .onChanged { value in
+                            let ratio = 1.0 - min(1, max(0, value.location.y / h))
+                            let newGain = Float((ratio * 24.0) - 12.0)
+                            audioFX.setBand(index, gain: (newGain * 2).rounded() / 2)
                         }
                 )
             }
+            .frame(height: 112)
 
-            Text(label)
-                .font(.system(size: 9, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            Text(AudioFXManager.bandLabels[index])
+                .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.secondary)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - 3. Reverb Studio Card (Mochy ReverbPicture Speaker-to-Wall Bouncing Waves)
+
+    private var reverbStudioCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ReverbBounceCanvas(
+                enabled: audioFX.reverbEnabled && !audioFX.isTemporarilyBypassed,
+                roomDecay: audioFX.reverbPreset.decaySeconds,
+                wetMix: Double(audioFX.reverbMix) / 65.0,
+                isPlaying: player.isPlaying
+            )
+            .frame(height: 116)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Acoustic Reverb")
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                    Text("Live wall reflection & room decay simulation")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $audioFX.reverbEnabled)
+                    .labelsHidden()
+            }
+
+            if audioFX.reverbEnabled {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ReverbRoomPreset.allCases) { room in
+                            let selected = audioFX.reverbPreset == room
+                            Button {
+                                Haptics.selection()
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                    audioFX.reverbPreset = room
+                                }
+                            } label: {
+                                Text(room.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        selected ? Brand.accent : Color(uiColor: .tertiarySystemFill),
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("Wet / Dry Mix")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.secondary)
+                        Spacer()
+                        Text("\(Int(audioFX.reverbMix))% · \(String(format: "%.1fs", audioFX.reverbPreset.decaySeconds))")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Brand.accent)
+                    }
+                    Slider(value: $audioFX.reverbMix, in: 0...65, step: 1)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.reverbEnabled)
+    }
+
+    // MARK: - 4. 8D Spatial Audio Card (Mochy Orbit Radar Canvas)
+
+    private var spatial8DStudioCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SpatialOrbitCanvas(
+                enabled: audioFX.spatial8DEnabled && !audioFX.isTemporarilyBypassed,
+                cycleSeconds: audioFX.spatial8DSpeed,
+                isPlaying: player.isPlaying
+            )
+            .frame(height: 126)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("8D Spatial Orbit")
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                    Text("360-degree binaural pan rotation around your head")
+                        .font(.caption)
+                        .foregroundStyle(Color.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $audioFX.spatial8DEnabled)
+                    .labelsHidden()
+            }
+
+            if audioFX.spatial8DEnabled {
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("Orbit Speed")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.secondary)
+                        Spacer()
+                        Text("\(String(format: "%.1f", audioFX.spatial8DSpeed))s / orbit")
+                            .font(.caption.weight(.bold).monospacedDigit())
+                            .foregroundStyle(Brand.accent)
+                    }
+                    Slider(value: $audioFX.spatial8DSpeed, in: 4...16, step: 0.5)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: audioFX.spatial8DEnabled)
+    }
+
+    // MARK: - 5. Vibe Mode & Stereo Balance Card
+
+    private var vibeAndBalanceCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Vibe & Stereo Field")
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+
+            HStack(spacing: 8) {
+                ForEach(AudioVibeMode.allCases) { mode in
+                    let selected = audioFX.vibeMode == mode
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                            audioFX.applyVibeMode(mode)
+                        }
+                    } label: {
+                        Text(mode.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selected ? Color.white : Color.primary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(
+                                selected ? Brand.accent : Color(uiColor: .tertiarySystemFill),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+
+            VStack(spacing: 6) {
+                HStack {
+                    Text("Stereo Balance")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color.secondary)
+                    Spacer()
+                    Text(balanceLabel)
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(abs(audioFX.stereoBalance) > 0.03 ? Brand.accent : Color.secondary)
+                }
+                HStack(spacing: 10) {
+                    Text("L")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.secondary)
+                    Slider(value: $audioFX.stereoBalance, in: -1...1, step: 0.05)
+                    Text("R")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var balanceLabel: String {
+        if abs(audioFX.stereoBalance) < 0.04 { return "Center" }
+        let pct = Int(abs(audioFX.stereoBalance) * 100)
+        return audioFX.stereoBalance < 0 ? "L \(pct)%" : "R \(pct)%"
+    }
+}
+
+// MARK: - Live Animated DSP Canvases (Mochy Audio Lab Visual Engine)
+
+private struct LoudnessMeterCanvas: View {
+    let enabled: Bool
+    let amount: Double
+    let isPlaying: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying && !enabled)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                let bg = LinearGradient(
+                    colors: [Color(red: 0.06, green: 0.08, blue: 0.14), Color(red: 0.04, green: 0.05, blue: 0.09)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(bg, startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
+
+                let top: CGFloat = 16
+                let bottom = size.height - 14
+                let span = bottom - top
+                let ceilingY = top + 6
+
+                // Dashed ceiling limiter line (-0.5 dB)
+                var ceilingPath = Path()
+                ceilingPath.move(to: CGPoint(x: 12, y: ceilingY))
+                ceilingPath.addLine(to: CGPoint(x: size.width - 12, y: ceilingY))
+                ctx.stroke(
+                    ceilingPath,
+                    with: .color(enabled ? Brand.accent.opacity(0.85) : Color.white.opacity(0.22)),
+                    style: StrokeStyle(lineWidth: 1.2, dash: [4, 4])
+                )
+
+                let barCount = 44
+                let usableW = size.width - 24
+                let step = usableW / CGFloat(barCount)
+                let barW = max(2.2, step * 0.56)
+
+                for i in 0..<barCount {
+                    let phase = t * (isPlaying ? 3.2 : 0.9) - Double(i) * 0.24
+                    let raw = 0.26 + 0.22 * sin(phase) + 0.14 * sin(phase * 2.3 + 1.1) + 0.08 * cos(phase * 4.1)
+                    let baseNorm = min(0.86, max(0.08, raw))
+                    let boostNorm = enabled ? min(0.97, baseNorm + amount * 0.42 * (1.0 - baseNorm * 0.45)) : baseNorm
+
+                    let x = 12 + CGFloat(i) * step
+                    let yIn = bottom - CGFloat(baseNorm) * span
+                    let yOut = max(ceilingY + 2, bottom - CGFloat(boostNorm) * span)
+
+                    // Lifted boosted region
+                    if enabled && yOut < yIn {
+                        let liftRect = CGRect(x: x, y: yOut, width: barW, height: yIn - yOut)
+                        ctx.fill(Path(roundedRect: liftRect, cornerRadius: 1.5), with: .color(Brand.accent.opacity(0.88)))
+                    }
+                    // Base dry signal bar
+                    let dryRect = CGRect(x: x, y: yIn, width: barW, height: bottom - yIn)
+                    ctx.fill(Path(roundedRect: dryRect, cornerRadius: 1.5), with: .color(Color.white.opacity(enabled ? 0.42 : 0.25)))
+                }
+            }
+        }
+    }
+}
+
+private struct EQSplineGraphCanvas: View {
+    let bands: [Float]
+    let enabled: Bool
+    let isPlaying: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                ctx.fill(
+                    Path(CGRect(origin: .zero, size: size)),
+                    with: .color(Color(red: 0.05, green: 0.07, blue: 0.12))
+                )
+
+                let padX: CGFloat = 14
+                let padY: CGFloat = 16
+                let usableW = size.width - padX * 2
+                let usableH = size.height - padY * 2
+                let midY = padY + usableH * 0.5
+
+                // Subtle zero dB centerline
+                var zeroLine = Path()
+                zeroLine.move(to: CGPoint(x: padX, y: midY))
+                zeroLine.addLine(to: CGPoint(x: size.width - padX, y: midY))
+                ctx.stroke(zeroLine, with: .color(Color.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+
+                // Ambient live spectrum bars behind EQ spline
+                let specCount = 30
+                let specStep = usableW / CGFloat(specCount)
+                for i in 0..<specCount {
+                    let wave = 0.2 + 0.35 * abs(sin(t * (isPlaying ? 3.8 : 0.6) + Double(i) * 0.38))
+                    let barH = CGFloat(wave) * usableH * 0.55
+                    let rect = CGRect(x: padX + CGFloat(i) * specStep, y: size.height - padY - barH, width: max(2, specStep * 0.45), height: barH)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(Brand.accent.opacity(enabled ? 0.20 : 0.08)))
+                }
+
+                // Compute 10 band control points
+                let pts: [CGPoint] = (0..<10).map { idx in
+                    let g = (enabled && bands.indices.contains(idx)) ? CGFloat(bands[idx]) : 0
+                    let x = padX + (CGFloat(idx) / 9.0) * usableW
+                    let y = midY - (g / 12.0) * (usableH * 0.46)
+                    return CGPoint(x: x, y: y)
+                }
+
+                var curve = Path()
+                curve.move(to: pts[0])
+                for i in 0..<(pts.count - 1) {
+                    let p0 = pts[i]
+                    let p1 = pts[i + 1]
+                    let midX = (p0.x + p1.x) * 0.5
+                    curve.addCurve(to: p1, control1: CGPoint(x: midX, y: p0.y), control2: CGPoint(x: midX, y: p1.y))
+                }
+
+                var fillPath = curve
+                fillPath.addLine(to: CGPoint(x: pts.last!.x, y: size.height - padY))
+                fillPath.addLine(to: CGPoint(x: pts[0].x, y: size.height - padY))
+                fillPath.closeSubpath()
+
+                let fillGrad = Gradient(colors: [
+                    (enabled ? Brand.accent : Color.white).opacity(0.38),
+                    (enabled ? Brand.accent : Color.white).opacity(0.02)
+                ])
+                ctx.fill(fillPath, with: .linearGradient(fillGrad, startPoint: CGPoint(x: 0, y: padY), endPoint: CGPoint(x: 0, y: size.height - padY)))
+
+                ctx.stroke(curve, with: .color(enabled ? Brand.accent : Color.white.opacity(0.45)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+
+                for pt in pts {
+                    let dot = CGRect(x: pt.x - 3.2, y: pt.y - 3.2, width: 6.4, height: 6.4)
+                    ctx.fill(Path(ellipseIn: dot), with: .color(enabled ? Color.white : Color.white.opacity(0.5)))
+                }
+            }
+        }
+    }
+}
+
+private struct ReverbBounceCanvas: View {
+    let enabled: Bool
+    let roomDecay: Double
+    let wetMix: Double
+    let isPlaying: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                ctx.fill(
+                    Path(CGRect(origin: .zero, size: size)),
+                    with: .color(Color(red: 0.05, green: 0.07, blue: 0.12))
+                )
+
+                let w = size.width
+                let h = size.height
+                let cy = h * 0.5
+                let speakerX = w * 0.14
+                let backX = w * 0.06
+                let roomNorm = min(1.0, max(0.0, (roomDecay - 0.5) / 3.4))
+                let wallX = w * CGFloat(0.54 + 0.36 * roomNorm)
+                let speed = w * 0.38
+                let span = max(20, wallX - backX)
+                let period = isPlaying ? 0.95 : 1.35
+
+                var wallFlash: Double = 0
+
+                for k in 0..<6 {
+                    let age = (t - Double(k) * period).truncatingRemainder(dividingBy: period * 6)
+                    let positiveAge = age < 0 ? age + period * 6 : age
+                    let d = CGFloat(positiveAge) * speed
+                    let firstLeg = wallX - speakerX
+
+                    if d <= firstLeg || !enabled {
+                        let x = speakerX + d
+                        if x < w + 16 {
+                            let fade = exp(-Double(d) / Double(w * 1.6)) * (d > firstLeg ? 0.25 : 0.95)
+                            drawArcWave(ctx: &ctx, x: x, cy: cy, h: h, radius: max(12, d * 0.32), rightward: true, alpha: fade, color: Color.white)
+                        }
+                    } else {
+                        let past = d - firstLeg
+                        let bounces = 1 + Int(past / span)
+                        let inLeg = past.truncatingRemainder(dividingBy: span)
+                        let rightward = (bounces % 2 == 0)
+                        let x = rightward ? (backX + inLeg) : (wallX - inLeg)
+                        let echoAlpha = pow(0.62 + 0.22 * roomNorm, Double(bounces)) * exp(-Double(d) / Double(w * 2.4)) * (0.35 + 0.65 * wetMix)
+                        if echoAlpha > 0.03 {
+                            if !rightward && inLeg < span * 0.10 {
+                                wallFlash = max(wallFlash, echoAlpha * (1.0 - Double(inLeg / (span * 0.10))))
+                            }
+                            drawArcWave(ctx: &ctx, x: x, cy: cy, h: h, radius: min(h * 0.38, 16 + d * 0.14), rightward: rightward, alpha: echoAlpha, color: Brand.accent)
+                        }
+                    }
+                }
+
+                // Acoustic reflection wall (slides with Room Size & flashes on wave impact)
+                let wallH = h * 0.64
+                let wallRect = CGRect(x: wallX, y: cy - wallH * 0.5, width: 5, height: wallH)
+                let wallAlpha = min(1.0, (enabled ? 0.45 : 0.18) + wallFlash * 0.65)
+                ctx.fill(Path(roundedRect: wallRect, cornerRadius: 2.5), with: .color(enabled ? Brand.accent.opacity(wallAlpha) : Color.white.opacity(wallAlpha)))
+
+                // Speaker emitter on left
+                let spkRect = CGRect(x: speakerX - 11, y: cy - 11, width: 22, height: 22)
+                ctx.fill(Path(ellipseIn: spkRect), with: .color(Color.white.opacity(0.16)))
+                ctx.fill(Path(ellipseIn: CGRect(x: speakerX - 5, y: cy - 5, width: 10, height: 10)), with: .color(Color.white))
+            }
+        }
+    }
+
+    private func drawArcWave(ctx: inout GraphicsContext, x: CGFloat, cy: CGFloat, h: CGFloat, radius: CGFloat, rightward: Bool, alpha: Double, color: Color) {
+        let clampedR = min(radius, h * 0.40)
+        var arc = Path()
+        let startAngle = Angle.degrees(rightward ? -52 : 128)
+        let endAngle = Angle.degrees(rightward ? 52 : 232)
+        arc.addArc(center: CGPoint(x: x - (rightward ? clampedR : -clampedR), y: cy), radius: clampedR, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+        ctx.stroke(arc, with: .color(color.opacity(min(1, max(0, alpha)))), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+    }
+}
+
+private struct SpatialOrbitCanvas: View {
+    let enabled: Bool
+    let cycleSeconds: Double
+    let isPlaying: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let period = max(4.0, cycleSeconds)
+            let angle = enabled ? (t.truncatingRemainder(dividingBy: period) / period) * Double.pi * 2.0 : 0.0
+
+            Canvas { ctx, size in
+                ctx.fill(
+                    Path(CGRect(origin: .zero, size: size)),
+                    with: .color(Color(red: 0.05, green: 0.07, blue: 0.12))
+                )
+
+                let cx = size.width * 0.5
+                let cy = size.height * 0.5
+                let rx = min(size.width * 0.36, 118)
+                let ry = min(size.height * 0.34, 42)
+
+                // Outer & inner acoustic rings
+                let outerRect = CGRect(x: cx - rx, y: cy - ry, width: rx * 2, height: ry * 2)
+                ctx.stroke(Path(ellipseIn: outerRect), with: .color(Color.white.opacity(0.14)), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
+
+                let innerRect = CGRect(x: cx - rx * 0.52, y: cy - ry * 0.52, width: rx * 1.04, height: ry * 1.04)
+                ctx.stroke(Path(ellipseIn: innerRect), with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+
+                // Trailing glowing arc
+                if enabled {
+                    for step in 1...14 {
+                        let trailA = angle - Double(step) * 0.09
+                        let tx = cx + CGFloat(cos(trailA)) * rx
+                        let ty = cy + CGFloat(sin(trailA)) * ry
+                        let fade = Double(15 - step) / 15.0
+                        let r = CGFloat(2.0 + fade * 3.5)
+                        ctx.fill(Path(ellipseIn: CGRect(x: tx - r, y: ty - r, width: r * 2, height: r * 2)), with: .color(Brand.accent.opacity(fade * 0.55)))
+                    }
+                }
+
+                // Active sound source orb
+                let ox = cx + CGFloat(cos(angle)) * rx
+                let oy = cy + CGFloat(sin(angle)) * ry
+                let haloR: CGFloat = enabled ? 14 : 9
+                ctx.fill(Path(ellipseIn: CGRect(x: ox - haloR, y: oy - haloR, width: haloR * 2, height: haloR * 2)), with: .color((enabled ? Brand.accent : Color.white).opacity(0.28)))
+                ctx.fill(Path(ellipseIn: CGRect(x: ox - 5.5, y: oy - 5.5, width: 11, height: 11)), with: .color(enabled ? Color.white : Color.white.opacity(0.45)))
+
+                // Listener center node
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 14, y: cy - 14, width: 28, height: 28)), with: .color(Brand.accent.opacity(0.22)))
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 6, y: cy - 6, width: 12, height: 12)), with: .color(Color.white))
+            }
+        }
     }
 }

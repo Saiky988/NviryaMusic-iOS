@@ -100,8 +100,9 @@ struct NowPlayingOverlayHost: View {
             let cardCorner: CGFloat = isOpen ? (dismissDragOffset > 2 ? 38 : 0) : 16
 
             // Single-entity artwork frame INSIDE the morphing card's local coordinate space
+            let isLandscape = W > H
             let usesCustomPlayerTheme = isOpen && theme.playerStyle != .flagship
-            let usesVinylCover = isOpen && theme.playerStyle == .flagship && panelMode == .artwork && (theme.coverMode == .vinylDisc || theme.coverMode == .turntable)
+            let usesVinylCover = isOpen && theme.playerStyle == .flagship && (isLandscape || (panelMode == .artwork && (theme.coverMode == .vinylDisc || theme.coverMode == .turntable)))
             let isFullBleedActive = isOpen && theme.playerStyle == .flagship && panelMode == .artwork && theme.coverMode == .fullBleed
             let artTarget: (rect: CGRect, corner: CGFloat) = {
                 if !isOpen {
@@ -552,8 +553,38 @@ struct NowPlayingOverlayHost: View {
     private func expandedThemeHost(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
         switch theme.playerStyle {
         case .flagship:
-            expandedForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
-                .environment(\.colorScheme, .dark)
+            if W > H {
+                flagshipLandscapeForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
+                    .environment(\.colorScheme, .dark)
+            } else {
+                expandedForeground(W: W, H: H, safeTop: safeTop, safeBottom: safeBottom)
+                    .environment(\.colorScheme, .dark)
+            }
+        case .poster:
+            PosterPlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenFX: { showAudioFXSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
+        case .timeline:
+            TimelinePlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenFX: { showAudioFXSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
+        case .lyricsFocus:
+            LyricsFocusPlayerView(
+                progress: player.progress,
+                lyricState: player.lyricState,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true },
+                onOpenShare: { showLyricsShareSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
         case .ipod:
             IpodClassicPlayerView(
                 progress: player.progress,
@@ -568,6 +599,112 @@ struct NowPlayingOverlayHost: View {
                 onOpenStudio: { showPlayerStudioSheet = true }
             )
             .environment(\.colorScheme, .dark)
+        case .bedsideTiles:
+            BedsideTilesPlayerView(
+                progress: player.progress,
+                onClose: { closeSheet() },
+                onOpenStudio: { showPlayerStudioSheet = true }
+            )
+            .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private func flagshipLandscapeForeground(W: CGFloat, H: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> some View {
+        let artSide = min(H - 64, W * 0.36, 280)
+        return VStack(spacing: 0) {
+            HStack {
+                Button {
+                    Haptics.light()
+                    closeSheet()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .frame(width: 34, height: 34)
+                        .background(Color.white.opacity(0.14), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                HStack(spacing: 10) {
+                    Button {
+                        Haptics.selection()
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                            panelMode = (panelMode == .lyrics) ? .artwork : .lyrics
+                        }
+                    } label: {
+                        Image(systemName: panelMode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
+                            .font(.subheadline)
+                            .foregroundStyle(panelMode == .lyrics ? Brand.accent : Color.white.opacity(0.85))
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.selection()
+                        showPlayerStudioSheet = true
+                    } label: {
+                        Image(systemName: "paintpalette.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.white.opacity(0.85))
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.14), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, max(safeTop, 10))
+
+            HStack(spacing: 28) {
+                // Left Pane: Artwork / Vinyl / Turntable
+                VStack {
+                    if theme.coverMode == .vinylDisc || theme.coverMode == .turntable {
+                        TurntableVinylView(
+                            candidates: artworkCandidates,
+                            size: artSide,
+                            isPlaying: player.isPlaying,
+                            showTonearm: theme.coverMode == .turntable
+                        )
+                    } else {
+                        ArtworkImageView(candidates: artworkCandidates, size: artSide, cornerRadius: 18)
+                            .shadow(color: Color.black.opacity(0.45), radius: 22, y: 10)
+                    }
+                }
+                .frame(width: W * 0.42)
+
+                // Right Pane: Lyrics or Controls
+                VStack(spacing: 14) {
+                    if panelMode == .lyrics {
+                        SyncedLyricsPanel(
+                            lyricState: player.lyricState,
+                            progress: player.progress,
+                            lyrics: player.lyrics,
+                            isLoading: player.isLoadingLyrics,
+                            isPlaying: player.isPlaying,
+                            controlsVisible: true,
+                            highlightMode: lyricsHighlightMode,
+                            focusScaleEnabled: lyricsFocusScaleEnabled,
+                            availableWidth: max(220, W * 0.48),
+                            onSeek: { time in
+                                player.seek(to: max(0, time - player.lyricState.lyricsOffset))
+                            },
+                            onUserInteraction: {}
+                        )
+                    } else {
+                        Spacer(minLength: 0)
+                        trackTitleRow
+                        playerScrubberView
+                        transportControls
+                        Spacer(minLength: 0)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, max(safeBottom, 14))
         }
     }
 
