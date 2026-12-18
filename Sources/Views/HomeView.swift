@@ -5,13 +5,13 @@ struct HomeView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var theme: PlayerThemeStore
 
-    @State private var sections: [HomeSection] = []
+    @State private var sections: [BrowseSection] = []
     @State private var moodChips: [MoodChip] = []
     @State private var selectedMood: MoodChip?
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
     @State private var hasLoadedOnce: Bool = false
-    @State private var selectedCollection: BrowseCollectionItem?
+    @State private var navigationPath = NavigationPath()
     @State private var showAccountSheet: Bool = false
 
     // Mochy Gacha Hero state
@@ -25,7 +25,7 @@ struct HomeView: View {
         pool.append(contentsOf: library.favorites)
         for sec in sections {
             for item in sec.items {
-                if case .track(let t) = item.kind {
+                if let t = item.track {
                     pool.append(t)
                 }
             }
@@ -45,7 +45,7 @@ struct HomeView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navigationPath) {
             GeometryReader { geo in
                 let isLandscape = geo.size.width > geo.size.height
                 let safeTop = geo.safeAreaInsets.top
@@ -124,8 +124,8 @@ struct HomeView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(item: $selectedCollection) { item in
-                CollectionDetailView(item: item)
+            .navigationDestination(for: BrowseDestination.self) { dest in
+                BrowseDestinationView(destination: dest)
             }
             .sheet(isPresented: $showAccountSheet) {
                 AccountView()
@@ -288,7 +288,7 @@ struct HomeView: View {
                 .foregroundStyle(Color.white)
 
             LazyVGrid(columns: cols, spacing: 10) {
-                ForEach(theme.speedDialTracks.prefix(isLandscape ? 5 : 6)) { item in
+                ForEach(Array(theme.speedDialTracks.prefix(isLandscape ? 5 : 6))) { item in
                     Button {
                         Haptics.light()
                         let tr = Track(
@@ -296,10 +296,13 @@ struct HomeView: View {
                             title: item.title,
                             artist: item.artist,
                             album: nil,
-                            durationText: nil,
-                            artworkURL: item.artworkURL.flatMap { URL(string: $0) }
+                            durationSeconds: nil,
+                            thumbnailURL: item.artworkURL,
+                            albumId: nil,
+                            artistId: nil,
+                            rank: nil
                         )
-                        player.play(track: tr, in: [tr])
+                        player.play(track: tr, inQueue: [tr])
                     } label: {
                         ArtworkImageView(
                             candidates: item.artworkURL.flatMap { URL(string: $0) }.map { [$0] } ?? [],
@@ -353,7 +356,7 @@ struct HomeView: View {
             gachaPreviewTrack = winner
             isRollingGacha = false
             Haptics.medium()
-            player.play(track: winner, in: pool)
+            player.play(track: winner, inQueue: pool)
         }
     }
 
@@ -401,11 +404,11 @@ struct HomeView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(library.recentlyPlayed.prefix(14)) { track in
+                    ForEach(Array(library.recentlyPlayed.prefix(14))) { track in
                         let isCurrent = player.currentTrack?.id == track.id
                         Button {
                             Haptics.light()
-                            player.play(track: track, in: library.recentlyPlayed)
+                            player.play(track: track, inQueue: library.recentlyPlayed)
                         } label: {
                             VStack(alignment: .leading, spacing: 7) {
                                 ZStack(alignment: .bottomTrailing) {
@@ -440,7 +443,21 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            TrackContextMenu(track: track)
+                            Button {
+                                player.playNext(track)
+                            } label: {
+                                Label("Play Next", systemImage: "text.insert")
+                            }
+                            Button {
+                                library.toggleFavorite(track)
+                            } label: {
+                                Label(library.isFavorite(track) ? "Remove Favorite" : "Favorite", systemImage: library.isFavorite(track) ? "heart.slash" : "heart")
+                            }
+                            Button {
+                                theme.toggleSpeedDial(track)
+                            } label: {
+                                Label(theme.isPinnedToSpeedDial(track) ? "Unpin Speed Dial" : "Pin to Speed Dial", systemImage: theme.isPinnedToSpeedDial(track) ? "pin.slash" : "pin")
+                            }
                         }
                     }
                 }
@@ -452,14 +469,14 @@ struct HomeView: View {
     // MARK: - Dynamic Home Sections
 
     @ViewBuilder
-    private func homeSectionView(_ section: HomeSection) -> some View {
+    private func homeSectionView(_ section: BrowseSection) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(section.title)
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 20)
 
-            if section.layout == .trackList {
+            if section.layout == .fourRowSongs || section.layout == .rankedSongs {
                 trackColumnShelf(section)
             } else {
                 cardShelf(section)
@@ -467,11 +484,8 @@ struct HomeView: View {
         }
     }
 
-    private func trackColumnShelf(_ section: HomeSection) -> some View {
-        let tracks: [Track] = section.items.compactMap { item in
-            if case .track(let t) = item.kind { return t }
-            return nil
-        }
+    private func trackColumnShelf(_ section: BrowseSection) -> some View {
+        let tracks: [Track] = section.items.compactMap { $0.track }
         let columns = stride(from: 0, to: tracks.count, by: 4).map { idx in
             Array(tracks[idx..<min(idx + 4, tracks.count)])
         }
@@ -481,11 +495,8 @@ struct HomeView: View {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, group in
                     VStack(spacing: 4) {
                         ForEach(group) { track in
-                            TrackRowView(
-                                track: track,
-                                isPlaying: player.currentTrack?.id == track.id
-                            ) {
-                                player.play(track: track, in: tracks)
+                            TrackRowView(track: track) {
+                                player.play(track: track, inQueue: tracks)
                             }
                         }
                     }
@@ -496,19 +507,13 @@ struct HomeView: View {
         }
     }
 
-    private func cardShelf(_ section: HomeSection) -> some View {
-        let shelfTracks: [Track] = section.items.compactMap {
-            if case .track(let t) = $0.kind { return t }
-            return nil
-        }
+    private func cardShelf(_ section: BrowseSection) -> some View {
+        let shelfTracks: [Track] = section.items.compactMap { $0.track }
 
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(section.items) { item in
-                    let isArtist: Bool = {
-                        if case .artist = item.kind { return true }
-                        return false
-                    }()
+                    let isArtist = item.isArtist
 
                     Button {
                         Haptics.light()
@@ -543,34 +548,14 @@ struct HomeView: View {
         }
     }
 
-    private func handleItemTap(_ item: HomeFeedItem, shelfTracks: [Track]) {
+    private func handleItemTap(_ item: BrowseItem, shelfTracks: [Track]) {
         switch item.kind {
-        case .track(let track):
-            player.play(track: track, in: shelfTracks.isEmpty ? [track] : shelfTracks)
-        case .album(let browseId):
-            selectedCollection = BrowseCollectionItem(
-                browseId: browseId,
-                title: item.title,
-                subtitle: item.subtitle,
-                artworkURL: item.artworkURL,
-                kind: .album
-            )
-        case .playlist(let browseId):
-            selectedCollection = BrowseCollectionItem(
-                browseId: browseId,
-                title: item.title,
-                subtitle: item.subtitle,
-                artworkURL: item.artworkURL,
-                kind: .playlist
-            )
+        case .song(let track), .video(let track):
+            player.play(track: track, inQueue: shelfTracks.isEmpty ? [track] : shelfTracks)
+        case .album(let browseId), .playlist(let browseId):
+            navigationPath.append(BrowseDestination.album(browseId: browseId, title: item.title, thumbnailURL: item.thumbnailURL))
         case .artist(let browseId):
-            selectedCollection = BrowseCollectionItem(
-                browseId: browseId,
-                title: item.title,
-                subtitle: item.subtitle,
-                artworkURL: item.artworkURL,
-                kind: .artist
-            )
+            navigationPath.append(BrowseDestination.artist(browseId: browseId, name: item.title, thumbnailURL: item.thumbnailURL))
         }
     }
 
@@ -580,10 +565,10 @@ struct HomeView: View {
         isLoading = true
         errorMessage = nil
         do {
-            let feed = try await InnerTubeClient.shared.fetchHomeFeed(params: selectedMood?.params)
+            let feed = try await InnerTubeService.shared.fetchHomeFeed(params: selectedMood?.params)
             sections = feed.sections
-            if !feed.moodChips.isEmpty && selectedMood == nil {
-                moodChips = feed.moodChips
+            if !feed.chips.isEmpty && selectedMood == nil {
+                moodChips = feed.chips
             }
         } catch {
             errorMessage = "Could not load home feed. Pull down to retry."

@@ -192,6 +192,25 @@ struct SpeedDialTrack: Codable, Identifiable, Hashable {
 }
 
 @MainActor
+struct SyncablePlayerPreferences: Codable, Equatable {
+    var playerStyle: String?
+    var lyricsStyle: String?
+    var coverMode: String?
+    var backgroundMode: String?
+    var seekBarStyle: String?
+    var ipodFinish: String?
+    var bedsideClock: String?
+    var transportFadeEnabled: Bool?
+    var beatVisualizerEnabled: Bool?
+    var launchIntroEnabled: Bool?
+    var lyricsCentered: Bool?
+    var lyricsInterludeDots: Bool?
+    var lyricsFontScale: Double?
+    var globalLyricsOffset: Double?
+    var trackLyricsOffsets: [String: Double]?
+    var speedDialTracks: [SpeedDialTrack]?
+}
+
 final class PlayerThemeStore: ObservableObject {
     static let shared = PlayerThemeStore()
 
@@ -265,7 +284,9 @@ final class PlayerThemeStore: ObservableObject {
         var speedDialTracks: [SpeedDialTrack]
     }
 
-    private init() {
+    var onPreferencesChanged: (() -> Void)?
+
+    init() {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let snap = try? JSONDecoder().decode(Snapshot.self, from: data) {
             self.playerStyle = snap.playerStyle
@@ -328,6 +349,14 @@ final class PlayerThemeStore: ObservableObject {
         speedDialTracks.contains(where: { $0.id == trackID })
     }
 
+    func isPinnedToSpeedDial(_ track: Track) -> Bool {
+        isPinnedToSpeedDial(track.id)
+    }
+
+    func toggleSpeedDial(_ track: Track) {
+        toggleSpeedDial(track: track)
+    }
+
     func toggleSpeedDial(track: Track) {
         if let idx = speedDialTracks.firstIndex(where: { $0.id == track.id }) {
             speedDialTracks.remove(at: idx)
@@ -364,6 +393,46 @@ final class PlayerThemeStore: ObservableObject {
         ]
     }
 
+    func exportSyncPayload() -> SyncablePlayerPreferences {
+        SyncablePlayerPreferences(
+            playerStyle: playerStyle.rawValue,
+            lyricsStyle: lyricsStyle.rawValue,
+            coverMode: coverMode.rawValue,
+            backgroundMode: backgroundMode.rawValue,
+            seekBarStyle: seekBarStyle.rawValue,
+            ipodFinish: ipodFinish.rawValue,
+            bedsideClock: bedsideClock.rawValue,
+            transportFadeEnabled: transportFadeEnabled,
+            beatVisualizerEnabled: beatVisualizerEnabled,
+            launchIntroEnabled: launchIntroEnabled,
+            lyricsCentered: lyricsCentered,
+            lyricsInterludeDots: lyricsInterludeDots,
+            lyricsFontScale: lyricsFontScale,
+            globalLyricsOffset: globalLyricsOffset,
+            trackLyricsOffsets: trackLyricsOffsets,
+            speedDialTracks: speedDialTracks
+        )
+    }
+
+    func applySyncedPreferences(_ prefs: SyncablePlayerPreferences) {
+        if let raw = prefs.playerStyle, let v = PlayerStyleMode(rawValue: raw) { playerStyle = v }
+        if let raw = prefs.lyricsStyle, let v = LyricsAnimationMode(rawValue: raw) { lyricsStyle = v }
+        if let raw = prefs.coverMode, let v = PlayerCoverMode(rawValue: raw) { coverMode = v }
+        if let raw = prefs.backgroundMode, let v = PlayerBackgroundMode(rawValue: raw) { backgroundMode = v }
+        if let raw = prefs.seekBarStyle, let v = SeekBarVisualStyle(rawValue: raw) { seekBarStyle = v }
+        if let raw = prefs.ipodFinish, let v = IpodFinish(rawValue: raw) { ipodFinish = v }
+        if let raw = prefs.bedsideClock, let v = BedsideClockStyle(rawValue: raw) { bedsideClock = v }
+        if let v = prefs.transportFadeEnabled { transportFadeEnabled = v }
+        if let v = prefs.beatVisualizerEnabled { beatVisualizerEnabled = v }
+        if let v = prefs.launchIntroEnabled { launchIntroEnabled = v }
+        if let v = prefs.lyricsCentered { lyricsCentered = v }
+        if let v = prefs.lyricsInterludeDots { lyricsInterludeDots = v }
+        if let v = prefs.lyricsFontScale { lyricsFontScale = v }
+        if let v = prefs.globalLyricsOffset { globalLyricsOffset = v }
+        if let v = prefs.trackLyricsOffsets { trackLyricsOffsets = v }
+        if let v = prefs.speedDialTracks { speedDialTracks = v }
+    }
+
     private func save() {
         let snap = Snapshot(
             playerStyle: playerStyle,
@@ -385,6 +454,7 @@ final class PlayerThemeStore: ObservableObject {
         )
         if let data = try? JSONEncoder().encode(snap) {
             UserDefaults.standard.set(data, forKey: storageKey)
+        onPreferencesChanged?()
         }
     }
 }

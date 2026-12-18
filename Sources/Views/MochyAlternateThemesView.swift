@@ -921,7 +921,7 @@ struct HorizonDialPlayerView: View {
             // 2. Mochy CoverRing: Live 28-Bar Beat Visualizer radiating outward + Expandable Curved Seek Arc
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !player.isPlaying && !isScrubbingArc)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                let pulse = Double(player.beatPulse)
+                let pulse = Double(player.beatPulse.beatIntensity)
                 let expVal = ringExpanded
                 let frac = activeFraction
 
@@ -1205,8 +1205,8 @@ struct HorizonDialPlayerView: View {
                     LazyVStack(alignment: theme.lyricsCentered ? .center : .leading, spacing: 18) {
                         Color.clear.frame(height: 10)
                         ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { idx, line in
-                            let isActive = idx == lyricState.activeLineIndex
-                            let dist = abs(idx - (lyricState.activeLineIndex ?? 0))
+                            let isActive = idx == lyricState.activeLyricIndex
+                            let dist = abs(idx - (lyricState.activeLyricIndex ?? 0))
                             let baseSize: CGFloat = (isActive ? 29 : 22) * CGFloat(theme.lyricsFontScale)
                             let blurAmt: CGFloat = {
                                 if isActive { return 0 }
@@ -1218,9 +1218,7 @@ struct HorizonDialPlayerView: View {
 
                             Button {
                                 Haptics.light()
-                                if let t = line.startTime {
-                                    player.seek(to: max(0, t - lyricState.lyricsOffset))
-                                }
+                                player.seek(to: max(0, line.time - lyricState.lyricsOffset))
                             } label: {
                                 Text(line.text)
                                     .font(.system(size: baseSize, weight: isActive ? .heavy : .bold, design: .rounded))
@@ -1249,7 +1247,7 @@ struct HorizonDialPlayerView: View {
                     .padding(.top, 24)
                 }
             }
-            .onChange(of: lyricState.activeLineIndex) { newIndex in
+            .onChange(of: lyricState.activeLyricIndex) { newIndex in
                 if let idx = newIndex {
                     withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
                         proxy.scrollTo(idx, anchor: .center)
