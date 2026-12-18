@@ -456,11 +456,10 @@ private struct LoudnessMeterCanvas: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying && !enabled)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Canvas { ctx, size in
-                let bg = LinearGradient(
-                    colors: [Color(red: 0.06, green: 0.08, blue: 0.14), Color(red: 0.04, green: 0.05, blue: 0.09)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                let bg = Gradient(colors: [
+                    Color(red: 0.06, green: 0.08, blue: 0.14),
+                    Color(red: 0.04, green: 0.05, blue: 0.09)
+                ])
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(bg, startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
 
                 let top: CGFloat = 16

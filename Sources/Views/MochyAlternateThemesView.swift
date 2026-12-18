@@ -437,7 +437,7 @@ struct TimelinePlayerView: View {
 struct LyricsFocusPlayerView: View {
     @EnvironmentObject private var player: AudioPlayerManager
     @ObservedObject var progress: PlaybackProgressStore
-    @ObservedObject var lyricState: LyricsSyncStore
+    @ObservedObject var lyricState: PlaybackActiveLineStore
 
     let onClose: () -> Void
     let onOpenStudio: () -> Void
@@ -469,20 +469,8 @@ struct LyricsFocusPlayerView: View {
                             LazyVStack(alignment: .leading, spacing: 20) {
                                 if let lyrics = player.lyrics, !lyrics.lines.isEmpty {
                                     ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { idx, line in
-                                        let isActive = lyricState.activeLyricIndex == idx
-                                        Button {
-                                            Haptics.light()
-                                            player.seek(to: max(0, line.time - lyricState.lyricsOffset))
-                                        } label: {
-                                            Text(line.text)
-                                                .font(.system(size: isActive ? 30 : 22, weight: isActive ? .heavy : .bold, design: .rounded))
-                                                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.32))
-                                                .scaleEffect(isActive ? 1.0 : 0.96, anchor: .leading)
-                                                .frame(maxWidth: .infinity, alignment: .leading)
-                                                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isActive)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .id(idx)
+                                        lyricFocusRow(idx: idx, line: line)
+                                            .id(idx)
                                     }
                                 } else {
                                     Text(player.isLoadingLyrics ? "Loading synced lyrics..." : "No synced lyrics available for this track.")
@@ -539,6 +527,22 @@ struct LyricsFocusPlayerView: View {
                 }
             }
         }
+    }
+
+    private func lyricFocusRow(idx: Int, line: LyricLine) -> some View {
+        let isActive = lyricState.activeLyricIndex == idx
+        return Button {
+            Haptics.light()
+            player.seek(to: max(0, line.time - lyricState.lyricsOffset))
+        } label: {
+            Text(line.text)
+                .font(.system(size: isActive ? 30 : 22, weight: isActive ? .heavy : .bold, design: .rounded))
+                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.32))
+                .scaleEffect(isActive ? 1.0 : 0.96, anchor: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(.spring(response: 0.34, dampingFraction: 0.82), value: isActive)
+        }
+        .buttonStyle(.plain)
     }
 
     private var lyricsFocusHeader: some View {
